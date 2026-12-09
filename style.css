@@ -11,3 +11,6 @@
 
 /* Planned sessions */
 .session-card .eyebrow{letter-spacing:1px;line-height:1.6}.session-card h2{margin-top:7px;overflow-wrap:anywhere}.session-members{border-top:1px solid #e6ede8;margin-top:16px;padding-top:12px}.session-riders{font-size:13px;line-height:1.8;overflow-wrap:anywhere;margin-top:5px}.profile-heading .primary{font-size:13px;white-space:nowrap;flex-shrink:0}
+
+/* Experimental map appearance, only the raster tiles are affected. */
+.map-style-picker{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px}.map-style-picker .chip{padding:5px 10px;font-size:12px}.map-style-picker>.muted{margin-right:3px}#map[data-appearance="coastal"] .leaflet-tile-pane{filter:saturate(.88) contrast(.94) hue-rotate(-8deg)}#map[data-appearance="minimal"] .leaflet-tile-pane{filter:saturate(.25) contrast(.82) brightness(1.13)}
