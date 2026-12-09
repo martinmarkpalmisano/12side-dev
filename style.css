@@ -2,3 +2,6 @@
 
 /* Personal profile */
 .profile-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.profile-gear{display:grid;place-items:center;padding:10px}.profile-summary{padding:20px}.profile-avatar{width:72px;height:72px;flex-shrink:0;font-size:30px}.profile-name{min-width:0;overflow-wrap:anywhere}.profile-name h2{font-size:23px;margin:0}.profile-name p{margin:3px 0}.profile-bio{white-space:pre-wrap;overflow-wrap:anywhere;margin:16px 0}.profile-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;margin-top:22px;padding:12px 0;border-top:1px solid #e6ede8;border-bottom:1px solid #e6ede8}.profile-stats div+div{border-left:1px solid #e6ede8}.profile-stats b{display:block;font-size:24px}.profile-stats span{display:block;font-size:12px;color:#64776f;margin-top:3px}.profile-version{text-align:center;margin-top:24px}.profile-heading h2{margin:0}
+
+/* Rider profile links */
+.rider-avatar{flex-shrink:0;padding:0}.rider-name{padding:0;text-align:left;font-weight:750;color:#18352f;text-decoration:underline;text-decoration-color:#9bbdb0;text-underline-offset:3px;overflow-wrap:anywhere}.rider-name:focus-visible,.rider-avatar:focus-visible{outline:2px solid #087e68;outline-offset:3px}
