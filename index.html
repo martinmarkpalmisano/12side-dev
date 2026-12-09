@@ -1,31 +1,36 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="12side-version" content="20261209-36"><title>12side DEV • Staging</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=20261209-36"><meta name="apple-mobile-web-app-title" content="12side DEV"></head><body><header><div class="brand">12side DEV</div><button id="area" title="Select region">📍 Puglia</button></header><main id="main"></main><nav id="nav"><button data-tab="map"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20M4.6 6.5h14.8M4.6 17.5h14.8"/></svg><small>Map</small></button><button data-tab="home">⌂<small>Home</small></button><button data-tab="create" class="plus">＋<small>Post</small></button><button data-tab="groups"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><small>Groups</small></button><button data-tab="profile"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="15.5" cy="4" r="2"/><path d="m3 10 5-2 5 1 4 3 4-1M13 9l-3 5 5 2 2 3M10 14l-4 4"/><path d="M2 19c4 3 14 4 20 0-5-1-12-1-20 0Z"/></svg><small>You</small></button></nav><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="dev-config.js?v=36"></script><script src="community.js?v=20261209-36"></script><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="12side-version" content="20261209-37"><title>12side DEV • Staging</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=20261209-37"><meta name="apple-mobile-web-app-title" content="12side DEV"><style>
+#update-screen{position:fixed;inset:0;z-index:30000;background:#f4faf8;color:#18352f;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+#update-screen[hidden]{display:none}
+.update-inner{width:min(320px,100%)}.update-brand{font-size:38px;font-weight:800;letter-spacing:-2px;margin-bottom:28px}
+.update-ocean{width:128px;height:76px;margin:0 auto 24px;overflow:hidden;border-radius:20px;background:#dcefeb}
+.update-wave{animation:sea-flow 2.4s linear infinite}.update-wave.back{animation-duration:3.5s;animation-direction:reverse;opacity:.5}
+@keyframes sea-flow{from{transform:translateX(0)}to{transform:translateX(-128px)}}
+.update-track{height:6px;border-radius:10px;background:#d5e7e1;overflow:hidden;margin:22px 0 12px}.update-fill{height:100%;width:0;background:#087e68;border-radius:10px;transition:width .25s ease}
+.update-detail{font-size:15px;color:#57746a}.update-detail.restart{font-size:22px;line-height:1.4;font-weight:650;color:#18352f}
+@media(prefers-reduced-motion:reduce){.update-wave{animation:none}.update-fill{transition:none}}
+</style></head><body><header><div class="brand">12side DEV</div><button id="area" title="Select region">📍 Puglia</button></header><main id="main"></main><nav id="nav"><button data-tab="map"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20M4.6 6.5h14.8M4.6 17.5h14.8"/></svg><small>Map</small></button><button data-tab="home">⌂<small>Home</small></button><button data-tab="create" class="plus">＋<small>Post</small></button><button data-tab="groups"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><small>Groups</small></button><button data-tab="profile"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="15.5" cy="4" r="2"/><path d="m3 10 5-2 5 1 4 3 4-1M13 9l-3 5 5 2 2 3M10 14l-4 4"/><path d="M2 19c4 3 14 4 20 0-5-1-12-1-20 0Z"/></svg><small>You</small></button></nav><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="dev-config.js?v=37"></script><script src="community.js?v=20261209-37"></script><div id="update-screen" hidden role="dialog" aria-modal="true" aria-labelledby="update-heading"><div class="update-inner"><div class="update-brand">12side DEV</div><div class="update-ocean" aria-hidden="true"><svg viewBox="0 0 128 76" width="128" height="76"><path class="update-wave back" fill="#59b9a7" d="M0 30 Q32 12 64 30 T128 30 T192 30 T256 30 V76 H0Z"/><path class="update-wave" fill="#087e68" d="M0 44 Q32 27 64 44 T128 44 T192 44 T256 44 V76 H0Z"/></svg></div><h2 id="update-heading">Updating 12side…</h2><div class="update-track" role="progressbar" aria-label="Update stages" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="update-fill"></div></div><p class="update-detail" role="status">Checking the latest version</p><button id="update-retry" class="secondary" hidden>Try again</button> <button id="update-cancel" class="secondary" hidden>Continue</button></div></div><script>
 (() => {
-  const version = document.querySelector('meta[name="12side-version"]').content;
-  let checking = false, pending = false;
-  async function checkUpdate() {
-    if (checking || pending || document.visibilityState === 'hidden') return;
-    checking = true;
-    try {
-      const url = new URL('index.html', location.href);
-      url.searchParams.set('_check', Date.now());
-      const response = await fetch(url, {cache:'no-store'});
-      if (!response.ok) return;
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const latest = doc.querySelector('meta[name="12side-version"]')?.content;
-      if (!latest || latest === version) return;
-      pending = true;
-      const notice = document.createElement('button');
-      notice.type = 'button';
-      notice.textContent = 'New version available · Update 12side';
-      notice.style.cssText = 'position:fixed;top:max(64px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;background:#087f79;color:white;padding:12px 18px;border:0;border-radius:12px;box-shadow:0 3px 14px #0003;max-width:90%;width:max-content;font:inherit;';
-      notice.onclick = () => { const next = new URL(location.href); next.searchParams.set('v',latest); location.replace(next.href); };
-      document.body.appendChild(notice);
-    } catch (_) {} finally { checking = false; }
-  }
-  window.addEventListener('pageshow',checkUpdate);
-  document.addEventListener('visibilitychange',checkUpdate);
-  window.addEventListener('focus',checkUpdate);
-  setInterval(checkUpdate,60000);
-  checkUpdate();
-})();
-</script></body></html>
+ const version=document.querySelector('meta[name="12side-version"]').content;
+ const screen=document.getElementById('update-screen'), retry=document.getElementById('update-retry'), cancel=document.getElementById('update-cancel');
+ let checking=false,pending=false,running=false,leaving=false,target=null;
+ const compare=(a,b)=>a.localeCompare(b,undefined,{numeric:true});
+ function stage(n,message){screen.querySelector('.update-fill').style.width=n+'%';screen.querySelector('.update-track').setAttribute('aria-valuenow',n);screen.querySelector('.update-detail').textContent=message}
+ function show(){screen.hidden=false;document.querySelectorAll('body > header,body > main,body > nav').forEach(e=>e.inert=true);document.getElementById('update-heading').textContent='Updating 12side…';screen.querySelector('.update-detail').classList.remove('restart');retry.hidden=true;cancel.hidden=true}
+ function hide(){screen.hidden=true;document.querySelectorAll('body > header,body > main,body > nav').forEach(e=>e.inert=false)}
+ async function request(url,cache){const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),10000);try{const r=await fetch(url,{cache,signal:ctrl.signal});if(!r.ok)throw Error('Request failed');return await r.text()}finally{clearTimeout(timer)}}
+ async function latest(){const url=new URL('index.html',location.href);url.searchParams.set('_check',Date.now());const doc=new DOMParser().parseFromString(await request(url,'no-store'),'text/html');const v=doc.querySelector('meta[name="12side-version"]')?.content;if(!v||!/^\d{8}-\d+$/.test(v))throw Error('Version missing');return {v,doc,url}}
+ async function update(e){e?.stopPropagation();if(running||leaving)return;running=true;show();stage(10,'Checking the latest version');
+  try{const {v,doc,url}=await latest();if(compare(v,version)<=0)throw Error('No newer version available');target=v;stage(35,'Loading application files');
+   const assets=[...doc.querySelectorAll('script[src],link[rel="stylesheet"]')].map(e=>new URL(e.getAttribute('src')||e.getAttribute('href'),url)).filter(u=>u.origin===location.origin&&u.pathname.startsWith('/12side-dev/'));
+   if(!assets.length)throw Error('Missing application files');
+   let done=0;await Promise.all(assets.map(async u=>{await request(u,'reload');done++;stage(35+Math.round(55*done/assets.length),'Loading application files')}));
+   stage(100,'Files ready · Opening the updated app');leaving=true;
+   // Same navigation as the validated v36 updater. No persistent overlay or startup handshake.
+   const next=new URL(location.href);next.searchParams.set('v',target);
+   setTimeout(()=>{location.replace(next.href);setTimeout(()=>{if(!document.hidden){leaving=false;document.getElementById('update-heading').textContent='Please reopen 12side';stage(100,'Close the app completely and reopen it to finish the update.');screen.querySelector('.update-detail').classList.add('restart');retry.hidden=false;cancel.hidden=false}},4000)},350);
+  }catch{document.getElementById('update-heading').textContent='Update not completed';stage(0,'Check your connection and try again.');retry.hidden=false;cancel.hidden=false}finally{running=false}
+ }
+ retry.onclick=update;cancel.onclick=e=>{e.stopPropagation();hide();leaving=false;pending=false;document.getElementById('update-notice')?.remove();checkUpdate()};
+ async function checkUpdate(){if(checking||pending||running||leaving||document.visibilityState==='hidden')return;checking=true;try{const {v}=await latest();if(compare(v,version)<=0)return;target=v;pending=true;const notice=document.createElement('button');notice.id='update-notice';notice.type='button';notice.textContent='New version available · Update 12side';notice.style.cssText='position:fixed;top:max(64px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;background:#087f79;color:white;padding:12px 18px;border:0;border-radius:12px;box-shadow:0 3px 14px #0003;max-width:90%;width:max-content;font:inherit;';notice.onclick=update;document.body.appendChild(notice)}catch{}finally{checking=false}}
+ window.addEventListener('pageshow',checkUpdate);document.addEventListener('visibilitychange',checkUpdate);window.addEventListener('focus',checkUpdate);setInterval(checkUpdate,60000);checkUpdate();
+})();</script></body></html>
