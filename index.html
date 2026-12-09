@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="12side-version" content="20261209-34"><title>12side DEV • Staging</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css?v=20261209-34"><meta name="apple-mobile-web-app-title" content="12side DEV"></head><body><header><div class="brand">12side DEV</div><button id="area" title="Select region">📍 Puglia</button></header><main id="main"></main><nav id="nav"><button data-tab="map"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20M4.6 6.5h14.8M4.6 17.5h14.8"/></svg><small>Map</small></button><button data-tab="home">⌂<small>Home</small></button><button data-tab="create" class="plus">＋<small>Post</small></button><button data-tab="groups"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><small>Groups</small></button><button data-tab="profile"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block;margin:0 auto"><circle cx="15.5" cy="4" r="2"/><path d="m3 10 5-2 5 1 4 3 4-1M13 9l-3 5 5 2 2 3M10 14l-4 4"/><path d="M2 19c4 3 14 4 20 0-5-1-12-1-20 0Z"/></svg><small>You</small></button></nav><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="dev-config.js?v=34"></script><script src="community.js?v=20261209-34"></script><script>
+(() => {
+  const version = document.querySelector('meta[name="12side-version"]').content;
+  let checking = false, pending = false;
+  async function checkUpdate() {
+    if (checking || pending || document.visibilityState === 'hidden') return;
+    checking = true;
+    try {
+      const url = new URL('index.html', location.href);
+      url.searchParams.set('_check', Date.now());
+      const response = await fetch(url, {cache:'no-store'});
+      if (!response.ok) return;
+      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const latest = doc.querySelector('meta[name="12side-version"]')?.content;
+      if (!latest || latest === version) return;
+      pending = true;
+      const notice = document.createElement('button');
+      notice.type = 'button';
+      notice.textContent = 'New version available · Update 12side';
+      notice.style.cssText = 'position:fixed;top:max(64px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;background:#087f79;color:white;padding:12px 18px;border:0;border-radius:12px;box-shadow:0 3px 14px #0003;max-width:90%;width:max-content;font:inherit;';
+      notice.onclick = () => { const next = new URL(location.href); next.searchParams.set('v',latest); location.replace(next.href); };
+      document.body.appendChild(notice);
+    } catch (_) {} finally { checking = false; }
+  }
+  window.addEventListener('pageshow',checkUpdate);
+  document.addEventListener('visibilitychange',checkUpdate);
+  window.addEventListener('focus',checkUpdate);
+  setInterval(checkUpdate,60000);
+  checkUpdate();
+})();
+</script></body></html>
