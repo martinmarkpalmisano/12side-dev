@@ -62,7 +62,14 @@ const dayKey=(d,zone)=>{if(!dayFormats.has(zone))dayFormats.set(zone,new Intl.Da
 const daySignature=()=>[...new Set(spots.map(zoneFor))].sort().map(z=>dayKey(Date.now(),z)).join('|');
 const todayPost=p=>{const zone=zoneFor(spots.find(s=>s.id===p.spot_id));return dayKey(p.created_at,zone)===dayKey(Date.now(),zone)};
 function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=regions[0]||'Worldwide';const area=document.querySelector('#area');area.innerHTML='📍 '+esc(region)+' ▾';area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';}
-function chooseRegion(){const old=document.querySelector('#region-menu');if(old){old.remove();return}const el=document.createElement('div');el.id='region-menu';el.className='card';el.style.cssText='position:fixed;top:'+Math.round(document.querySelector('header').getBoundingClientRect().bottom+6)+'px;left:50%;transform:translateX(-50%);z-index:2000;width:min(320px,calc(100vw - 24px));max-height:70vh;overflow:auto;margin:0';el.innerHTML=[...new Set(spots.map(s=>s.region).filter(Boolean)),'Worldwide'].map(r=>'<button class="secondary wide" style="text-align:left;margin:4px 0" data-region="'+esc(r)+'">'+esc(r)+' · '+spots.filter(s=>r==='Worldwide'||s.region===r).length+' spots'+(r===region?' ✓':'')+'</button>').join('');document.body.appendChild(el)}
+function chooseRegion(){
+ const old=document.querySelector('#region-menu');if(old){old.remove();return}
+ const el=document.createElement('div');el.id='region-menu';el.className='card';el.style.cssText='position:fixed;top:'+Math.round(document.querySelector('header').getBoundingClientRect().bottom+6)+'px;left:50%;transform:translateX(-50%);z-index:2000;width:min(320px,calc(100vw - 24px));max-height:70vh;overflow:auto;margin:0';
+ const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Map());const regions=groups.get(country);regions.set(spot.region,(regions.get(spot.region)||0)+1)}
+ const row=(name,count)=>'<button class="secondary wide region-option'+(name===region?' region-selected':'')+'" data-region="'+esc(name)+'" aria-pressed="'+(name===region)+'"><span>'+esc(name)+'</span><span class="region-count">'+count+' '+(count===1?'spot':'spots')+(name===region?' ✓':'')+'</span></button>';
+ el.innerHTML=[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>'<section class="region-country-group"><h2 class="region-country-heading">'+esc(country)+'</h2>'+[...regions].sort(([a],[b])=>a.localeCompare(b,'en')).map(([name,count])=>row(name,count)).join('')+'</section>').join('')+'<div class="region-worldwide">'+row('Worldwide',spots.length)+'</div>';
+ document.body.appendChild(el);
+}
 
 const dailyCount=id=>new Set(filtered().filter(p=>p.spot_id===id&&todayPost(p)).map(p=>p.user_id)).size;
 let renderedDay='',markers=new Map();
