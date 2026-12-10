@@ -24,3 +24,6 @@
 
 /* New sessions in the selected region */
 nav button[data-tab="sessions"]{position:relative}nav button[data-tab="sessions"].has-new-sessions{color:#087e68}nav button[data-tab="sessions"].has-new-sessions small{font-weight:800}.session-new-badge{position:absolute;top:-3px;left:calc(50% + 7px);min-width:18px;height:18px;padding:2px 4px;display:grid;place-items:center;border:1px solid white;border-radius:20px;background:#087e68;color:white;font-size:10px;font-weight:800;line-height:1;box-shadow:0 1px 5px #18352f25}.session-new-badge[hidden]{display:none}
+
+/* Coordinate-derived geographic metadata */
+.geo-result{background:#edf4ef;border:1px solid #dce5df;border-radius:14px;padding:12px;margin:12px 0}.geo-result label{margin-top:8px}.geo-result input[readonly]{background:#fff;color:#18352f}.geo-result a{color:#087e68}.geo-result [hidden]{display:none!important}#add-spot button[type=submit]:disabled{opacity:.5;cursor:not-allowed}
