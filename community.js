@@ -159,7 +159,7 @@ function parseGeo(data,point){
  if(country.length>100||region.length>100)throw Error('Location labels are too long. Choose another point.');
  if(!Number.isFinite(Number(row.lat))||!Number.isFinite(Number(row.lon))||row.lat==null||row.lon==null)throw Error('No reliable matching coordinates.');
  const distance=distanceKm(point.lat,point.lng,Number(row.lat),Number(row.lon));
- if(distance>5)throw Error('The nearest match is too far away. Select a coastal access point.');
+
  try{new Intl.DateTimeFormat('en',{timeZone:timezone})}catch{throw Error('Invalid location time zone. Choose another point.')}
  return {country,region,timezone,lat:point.lat,lng:point.lng,distance};
 }
@@ -178,7 +178,7 @@ function scheduleGeo(){
    if(!res.ok)throw Error(res.status===401||res.status===403?'Location API key unavailable or restricted.':res.status===429?'Location lookup limit reached. Try again later.':'Location lookup failed. Retry or select another point.');
    const result=parseGeo(await res.json(),point);
    if(token!==geoToken||e!==epoch||tab!=='addspot')return;
-   geoResult=result;geoDisplay(result.distance>0.5?'Location detected from a nearby match. Check before submitting.':'Location detected automatically.',result);
+   geoResult=result;geoDisplay(result.distance>5?'Geographic reference is '+result.distance.toFixed(1)+' km away. Check country and region carefully. Your selected spot coordinates will be kept.':result.distance>0.5?'Location detected from a nearby match. Check before submitting.':'Location detected automatically.',result);
   }catch(err){if(token!==geoToken||e!==epoch||tab!=='addspot')return;geoDisplay(err.name==='AbortError'?'Location lookup timed out. Retry.':err.message||'Location lookup failed. Retry.')}
   finally{clearTimeout(timeout);if(geoController===controller)geoController=null}
  },500);
