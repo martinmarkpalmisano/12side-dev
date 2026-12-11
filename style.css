@@ -39,3 +39,5 @@ nav{gap:4px;padding-top:7px}nav button[data-tab]{position:relative;flex:1;min-wi
 
 /* Archived sessions retain the same rider context with a quieter visual treatment. */
 .past-sessions{margin-top:28px;padding-top:14px;border-top:1px solid #dce5df}.past-session{background:#f9fbfa;box-shadow:none}.past-session .eyebrow{color:#64776f}.past-session .session-members{margin-bottom:0}
+
+.google-login{display:flex;align-items:center;justify-content:center;gap:12px;background:white;color:#1f2937;border:1px solid #cbd5d0;min-height:48px;font-weight:600}.google-login svg{flex:none}.auth-divider{display:flex;align-items:center;gap:12px;margin:18px 0;color:#64776f;font-size:13px}.auth-divider:before,.auth-divider:after{content:'';flex:1;height:1px;background:#dce5df}
