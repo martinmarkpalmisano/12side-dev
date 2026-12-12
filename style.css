@@ -59,7 +59,7 @@ nav{gap:4px;padding-top:7px}nav button[data-tab]{position:relative;flex:1;min-wi
 .share-install-label{font-weight:700;margin:14px 0 5px}.share-sheet #share-install-languages{margin:16px 0 10px}.share-sheet #install-explainer{margin:8px 0 14px}
 
 /* Regional map post action */
-.map-view .map-create-post{display:block;width:100%;min-height:40px;margin:0 0 10px;padding:9px 12px;font-size:14px}.map-create-post:focus-visible{outline:2px solid #18352f;outline-offset:2px}
+.map-create-post{display:block;width:100%;min-height:40px;margin:0 0 10px;padding:9px 12px;font-size:14px}.map-create-post:focus-visible{outline:2px solid #18352f;outline-offset:2px}
 
 /* Actions for the author's own comments */
 .comment-row{margin:8px 0}.comment-display{display:flex;align-items:center;gap:8px}.comment-row p{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.comment-text{white-space:pre-wrap}.comment-own-actions{display:flex;gap:2px;align-items:center;flex-shrink:0;margin-left:auto}.comment-own-actions button{display:grid;place-items:center;width:36px;height:36px;padding:0;color:#087e68;border-radius:8px}.comment-own-actions [data-delete-comment]{color:#a52b27}.comment .comment-edit-form{display:flex;flex-direction:column;gap:6px}.comment-edit-form textarea{font-size:16px;min-height:66px;padding:8px;resize:vertical}.comment-edit-actions{display:flex;gap:6px;justify-content:flex-end}.comment-edit-actions button{font-size:13px;min-height:36px;padding:7px 12px}.comment-edit-form[hidden],.comment-display[hidden]{display:none!important}.comment-own-actions button:focus-visible,.comment-edit-actions button:focus-visible{outline:2px solid #087e68;outline-offset:2px}
