@@ -57,3 +57,6 @@ nav{gap:4px;padding-top:7px}nav button[data-tab]{position:relative;flex:1;min-wi
 
 /* Bilingual installation guide */
 .share-install-label{font-weight:700;margin:14px 0 5px}.share-sheet #share-install-languages{margin:16px 0 10px}.share-sheet #install-explainer{margin:8px 0 14px}
+
+/* Regional map post action */
+.map-view .map-create-post{display:block;width:100%;min-height:40px;margin:0 0 10px;padding:9px 12px;font-size:14px}.map-create-post:focus-visible{outline:2px solid #18352f;outline-offset:2px}
