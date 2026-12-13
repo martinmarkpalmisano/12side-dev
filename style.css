@@ -66,3 +66,6 @@ nav{gap:4px;padding-top:7px}nav button[data-tab]{position:relative;flex:1;min-wi
 
 /* Edge-to-edge photos within post cards; preserve the card border and text padding. */
 article.card > [data-post-photo]{display:flow-root;margin-inline:-16px}article.card > [data-post-photo] > .photo{display:block;width:100%;border-radius:0}
+
+/* A quiet, count-free signal for regions with activity today. */
+.region-country-regions .region-option.region-has-activity{background:#e6f4ee;box-shadow:inset 3px 0 0 #087e68}.region-country-regions .region-option.region-selected.region-has-activity{background:#dceee5}.region-option.region-has-activity>span:first-child::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#087e68;vertical-align:middle;margin-right:7px}

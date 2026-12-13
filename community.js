@@ -95,14 +95,29 @@ const daySignature=()=>[...new Set(spots.map(zoneFor))].sort().map(z=>dayKey(Dat
 const todayPost=p=>{const zone=zoneFor(spots.find(s=>s.id===p.spot_id));return dayKey(p.created_at,zone)===dayKey(Date.now(),zone)};
 function fallbackRegion(){return defaultRegion==='Worldwide'||spots.some(s=>s.region===defaultRegion)?defaultRegion:'Worldwide'}
 function defaultRegionOptions(){const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Set());groups.get(country).add(spot.region)}const option=name=>'<option value="'+esc(name)+'" '+(name===fallbackRegion()?'selected':'')+'>'+esc(name)+'</option>';return option('Worldwide')+[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>'<optgroup label="'+esc(country)+'">'+[...regions].sort((a,b)=>a.localeCompare(b,'en')).map(option).join('')+'</optgroup>').join('')}
-function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=fallbackRegion();const area=document.querySelector('#area');area.innerHTML='📍 '+esc(region)+' ▾';area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';}
+function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=fallbackRegion();const area=document.querySelector('#area');area.innerHTML='📍 '+esc(region)+' ▾';area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';updateRegionActivityHints()}
+// Activity across all regions, not just the currently selected region.
+function regionsWithTodayPosts(now=Date.now()){
+ const active=new Set();if(activityState!=='ready')return active;
+ const byId=new Map(spots.map(s=>[s.id,s]));
+ for(const p of posts){if(p.spot_id===null||(filter&&String(p.sport_id)!==filter))continue;const spot=byId.get(p.spot_id);if(!spot?.region)continue;const zone=zoneFor(spot);if(dayKey(p.created_at,zone)===dayKey(now,zone))active.add(spot.region)}
+ return active;
+}
+function updateRegionActivityHints(){
+ const menu=document.getElementById('region-menu');if(!menu)return;
+ const active=regionsWithTodayPosts();
+ for(const row of menu.querySelectorAll('.region-country-regions .region-option[data-region]')){
+  const has=active.has(row.dataset.region);row.classList.toggle('region-has-activity',has);
+  if(has){row.setAttribute('aria-label',row.dataset.region+', '+row.querySelector('.region-count').textContent.replace(' ✓','')+', posts today');row.title='Posts today'}else{row.removeAttribute('aria-label');row.removeAttribute('title')}
+ }
+}
 function chooseRegion(){
  const old=document.querySelector('#region-menu');if(old){old.remove();return}
  const el=document.createElement('div');el.id='region-menu';el.className='card';el.style.cssText='position:fixed;top:'+Math.round(document.querySelector('header').getBoundingClientRect().bottom+6)+'px;left:50%;transform:translateX(-50%);z-index:2000;width:min(320px,calc(100vw - 24px));max-height:70vh;overflow:auto;margin:0';
  const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Map());const regions=groups.get(country);regions.set(spot.region,(regions.get(spot.region)||0)+1)}
  const row=(name,count)=>'<button class="secondary wide region-option'+(name===region?' region-selected':'')+'" data-region="'+esc(name)+'" aria-pressed="'+(name===region)+'"><span>'+esc(name)+'</span><span class="region-count">'+count+' '+(count===1?'spot':'spots')+(name===region?' ✓':'')+'</span></button>';
  el.innerHTML='<div class="region-worldwide">'+row('Worldwide',spots.length)+'</div>'+[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>{const active=regions.has(region);return '<details name="region-country" class="region-country-group"><summary class="region-country-heading'+(active?' region-selected':'')+'"><span class="region-country-name">'+esc(country)+'</span><span class="region-count">'+regions.size+' '+(regions.size===1?'region':'regions')+(active?' ✓':'')+'</span><span class="region-chevron" aria-hidden="true"></span></summary><div class="region-country-regions">'+[...regions].sort(([a],[b])=>a.localeCompare(b,'en')).map(([name,count])=>row(name,count)).join('')+'</div></details>'}).join('');
- document.body.appendChild(el);
+ document.body.appendChild(el);updateRegionActivityHints();
 }
 
 const dailyCount=id=>filtered().filter(p=>p.spot_id===id&&todayPost(p)).length;
@@ -180,7 +195,7 @@ function selectSpot(id,scrollToActivity=false){
  });
 }
 function markerIcon(id){const count=activityState==='ready'?dailyCount(id):'…',active=typeof count==='number'&&count>0,state=active?'active':count===0?'inactive':'pending';const size=active?36:24;return L.divIcon({className:'spot-marker-shell',html:'<div class="spot-marker '+state+'">'+count+'</div>',iconSize:[44,44],iconAnchor:[22,22],tooltipAnchor:[0,-size/2]})}
-function updateDay(){if(!user||busy||starting)return;const signature=daySignature();if(sessionRenderedDay!==signature){sessionRenderedDay=signature;updateSessionBadge();if(['sessions','shared-session','notification-session'].includes(tab))render()}if(tab!=='map'||renderedDay===signature)return;renderedDay=signature;markers.forEach((marker,id)=>marker.setIcon(markerIcon(id)));spotList()}
+function updateDay(){if(!user||busy||starting)return;const signature=daySignature();if(sessionRenderedDay!==signature){sessionRenderedDay=signature;updateSessionBadge();updateRegionActivityHints();if(['sessions','shared-session','notification-session'].includes(tab))render()}if(tab!=='map'||renderedDay===signature)return;renderedDay=signature;markers.forEach((marker,id)=>marker.setIcon(markerIcon(id)));spotList()}
 setInterval(updateDay,1000);document.addEventListener('visibilitychange',updateDay);window.addEventListener('pageshow',updateDay);
 let draftPoint=null,draftMarker=null,addMapCenter=null,ownSubmissions=[],submissionsState='idle',profileSettings=false,riderId=null,riderProfile=null,riderState='idle',riderTrail=[],riderRequest=0;
 function nearbySpots(point){return spots.map(s=>({spot:s,meters:Math.round(1000*distanceKm(point.lat,point.lng,s.latitude,s.longitude))})).filter(s=>s.meters<=500).sort((a,b)=>a.meters-b.meters)}
