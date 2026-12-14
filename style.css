@@ -74,3 +74,5 @@ article.card > [data-post-photo]{display:flow-root;margin-inline:-16px}article.c
 .map-session-heading{font-size:14px;color:#087e68;margin:12px 0 0;font-weight:750}
 
 .session-toolbar{display:flex;align-items:stretch;gap:8px}.session-toolbar .map-create-post{flex:1;min-width:0;width:auto;margin:0}.session-toolbar .secondary{flex:0 0 auto;white-space:nowrap;padding:9px 12px;font-size:14px;min-height:40px}
+
+.map-create-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px}.map-create-actions .map-create-post{width:100%;min-width:0;margin:0;padding:9px 6px}
