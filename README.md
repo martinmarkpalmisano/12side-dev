@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v174 (14 December 2026) — posts with new likes or comments today return to relevant Map activity.
+**DEV release:** v178 — experimental **Deep Atlantic** visual theme (DEV only). The application's behaviour and Supabase schema are unchanged. The new palette and component styling live in `deep-atlantic.css`, layered on top of the original `style.css` for easy iteration.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
