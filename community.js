@@ -183,46 +183,49 @@ function card(p){const name=p.author?.display_name||'Rider',spot=spots.find(s=>s
 const activeSessionCount=(id,now=Date.now())=>sessions.filter(s=>s.spot_id===id&&(!filter||String(s.sport_id)===filter)&&sessionIsActive(s,now)).length;
 const mapActivityReady=()=>activityState==='ready'&&sessionsState==='ready';
 const activityCount=id=>dailyCount(id)+activeSessionCount(id);
-function mapSessionsForSelection(now=Date.now()){
+function mapSessionsForSelection(){
  const ids=new Set(regionSpots().map(s=>s.id));
- return sessions.filter(s=>ids.has(s.spot_id)&&(selected===null||s.spot_id===selected)&&(!filter||String(s.sport_id)===filter)&&sessionIsActive(s,now));
+ return sessions.filter(s=>ids.has(s.spot_id)&&(selected===null||s.spot_id===selected)&&(!filter||String(s.sport_id)===filter));
 }
-// Publication time, not the planned start time, determines the shared feed order.
+// Keep relevant and previous activity separate, but sort each by publication time.
 function mapActivityEntries(now=Date.now()){
  const entries=[];
- if(activityState==='ready')for(const p of filtered())if(selected===null||p.spot_id===selected)entries.push({kind:'post',item:p,key:'post-'+p.id});
- if(sessionsState==='ready')for(const s of mapSessionsForSelection(now))entries.push({kind:'session',item:s,key:'session-'+s.id});
- return entries.sort((a,b)=>(Date.parse(b.item.created_at)||0)-(Date.parse(a.item.created_at)||0)||a.key.localeCompare(b.key));
+ if(activityState==='ready')for(const p of filtered())if(selected===null||p.spot_id===selected){const zone=zoneFor(spots.find(s=>s.id===p.spot_id));entries.push({kind:'post',item:p,key:'post-'+p.id,relevant:dayKey(p.created_at,zone)===dayKey(now,zone)})}
+ if(sessionsState==='ready')for(const s of mapSessionsForSelection())entries.push({kind:'session',item:s,key:'session-'+s.id,relevant:sessionIsActive(s,now)});
+ entries.sort((a,b)=>(Date.parse(b.item.created_at)||0)-(Date.parse(a.item.created_at)||0)||a.key.localeCompare(b.key));
+ return {current:entries.filter(e=>e.relevant),previous:entries.filter(e=>!e.relevant)};
 }
 function mapActivityItemHTML(entry){return '<div data-map-activity-key="'+esc(entry.key)+'">'+(entry.kind==='post'?card(entry.item):sessionCard(entry.item))+'</div>'}
 function mapActivityStatus(entries){
  if(sessionsState!=='ready')return sessionsState==='error'?'<p class="notice" role="status">Sessions unavailable. Tap Refresh to retry.</p>':'<p class="muted" role="status">Loading sessions…</p>';
- return mapActivityReady()&&!entries.length?'<p class="empty">No posts or active sessions yet. Be the first to share!</p>':'';
+ return mapActivityReady()&&!entries.length?'<p class="empty">No posts today or active sessions. Be the first to share!</p>':'';
 }
+function mapPreviousStatus(entries){return mapActivityReady()&&!entries.length?'<p class="empty">No previous activity yet.</p>':''}
 function spotActivityLabel(id){if(!mapActivityReady())return activityState==='error'||sessionsState==='error'?'Activity incomplete':'Loading activity…';const n=activityCount(id);return n+' '+(n===1?'activity':'activities')}
 function refreshMapSessionActivity(){
  if(tab!=='map')return;
  markers.forEach((marker,id)=>marker.setIcon(markerIcon(id)));
- const feed=document.getElementById('map-activity-feed'),status=document.getElementById('map-activity-status'),total=document.getElementById('spot-activity-count');
+ const feed=document.getElementById('map-activity-feed'),previous=document.getElementById('map-previous-feed'),status=document.getElementById('map-activity-status'),previousStatus=document.getElementById('map-previous-status'),total=document.getElementById('spot-activity-count');
  if(total&&selected!==null)total.textContent=spotActivityLabel(selected);
- if(!feed||!status)return;
- const entries=mapActivityEntries(),keys=new Set(entries.map(e=>e.key)),existing=new Map();
- for(const node of [...feed.children]){const key=node.dataset.mapActivityKey;if(!keys.has(key))node.remove();else existing.set(key,node)}
+ if(!feed||!previous||!status||!previousStatus)return;
+ const entries=mapActivityEntries(),keys=new Set([...entries.current,...entries.previous].map(e=>e.key)),existing=new Map();
+ for(const node of [...feed.children,...previous.children]){const key=node.dataset.mapActivityKey;if(!keys.has(key))node.remove();else existing.set(key,node)}
  // Keep existing post nodes and comment drafts intact when session data arrives.
- entries.forEach((entry,i)=>{
+ function reconcile(container,items){items.forEach((entry,i)=>{
   let node=existing.get(entry.key);
   if(!node){const template=document.createElement('template');template.innerHTML=mapActivityItemHTML(entry);node=template.content.firstElementChild}
   else if(entry.kind==='session')node.innerHTML=sessionCard(entry.item);
-  if(feed.children[i]!==node)feed.insertBefore(node,feed.children[i]||null);
- });
- status.innerHTML=mapActivityStatus(entries);
+  if(container.children[i]!==node)container.insertBefore(node,container.children[i]||null);
+ })}
+ reconcile(feed,entries.current);reconcile(previous,entries.previous);
+ status.innerHTML=mapActivityStatus(entries.current);previousStatus.innerHTML=mapPreviousStatus(entries.previous);
 }
 function spotList(){
  const el=document.querySelector('#spot-list');if(!el)return;
  const choices='<div class="filters">'+compatibleSpots(filter).map(s=>'<button class="chip '+(selected===s.id?'active':'')+'" data-spot="'+s.id+'">'+esc(s.name)+'</button>').join('')+'</div>';
  const header=selected===null?choices:'<div class="actions"><button class="secondary" data-clear-spot="1">← Show all spots</button></div>'+choices+'<div class="profile-heading"><h2>'+esc(spots.find(s=>s.id===selected)?.name)+'</h2>'+shareButton('spot',selected)+'</div><p id="spot-activity-count" class="muted">'+esc(spotActivityLabel(selected))+'</p><button class="primary wide" data-post-spot="'+selected+'">＋ Create post here</button>';
  const title=selected===null?'Activity · '+esc(region==='Worldwide'?'All regions':region):'Activity',entries=mapActivityEntries();
- el.innerHTML=header+'<h2>'+title+'</h2><div id="map-activity-status">'+mapActivityStatus(entries)+'</div><div id="map-activity-feed">'+entries.map(mapActivityItemHTML).join('')+'</div>';
+ el.innerHTML=header+'<h2>'+title+'</h2><div id="map-activity-status">'+mapActivityStatus(entries.current)+'</div><div id="map-activity-feed">'+entries.current.map(mapActivityItemHTML).join('')+'</div><h2>Previous activity</h2><div id="map-previous-status">'+mapPreviousStatus(entries.previous)+'</div><div id="map-previous-feed">'+entries.previous.map(mapActivityItemHTML).join('')+'</div>';
 }
 function syncMarkerVisibility(){if(!map)return;markers.forEach((marker,id)=>{const visible=selected===null||selected===id;if(visible&&!map.hasLayer(marker))marker.addTo(map);else if(!visible&&map.hasLayer(marker))map.removeLayer(marker);if(visible)marker.setZIndexOffset(selected===id?1000:0)})}
 function fitRegionalMap(){if(!map)return;const visible=compatibleSpots(filter);if(localCenter&&selected===null)map.setView(localCenter,10,{animate:false});else if(visible.length)map.fitBounds(L.latLngBounds(visible.map(s=>[s.latitude,s.longitude])),{padding:[35,35],maxZoom:12,animate:false});else map.setView([27.96,-15.58],10,{animate:false})}
