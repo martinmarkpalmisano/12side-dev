@@ -92,7 +92,8 @@ const zoneFor=s=>s?.timezone||(s?.country==='Italy'?'Europe/Rome':'Atlantic/Cana
 const dayFormats=new Map();
 const dayKey=(d,zone)=>{if(!dayFormats.has(zone))dayFormats.set(zone,new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}));return dayFormats.get(zone).format(new Date(d))};
 const daySignature=()=>[...new Set(spots.map(zoneFor))].sort().map(z=>dayKey(Date.now(),z)).join('|');
-const todayPost=p=>{const zone=zoneFor(spots.find(s=>s.id===p.spot_id));return dayKey(p.created_at,zone)===dayKey(Date.now(),zone)};
+// A post is relevant for the local day of publication or any existing new interaction.
+function postIsRelevant(p,now=Date.now(),zone=zoneFor(spots.find(s=>s.id===p.spot_id))){const today=dayKey(now,zone);const isToday=value=>value!=null&&Number.isFinite(Date.parse(value))&&dayKey(value,zone)===today;return isToday(p.created_at)||(p.likes||[]).some(l=>isToday(l.created_at))||(p.comments||[]).some(c=>isToday(c.created_at))}
 function fallbackRegion(){return defaultRegion==='Worldwide'||spots.some(s=>s.region===defaultRegion)?defaultRegion:'Worldwide'}
 function defaultRegionOptions(){const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Set());groups.get(country).add(spot.region)}const option=name=>'<option value="'+esc(name)+'" '+(name===fallbackRegion()?'selected':'')+'>'+esc(name)+'</option>';return option('Worldwide')+[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>'<optgroup label="'+esc(country)+'">'+[...regions].sort((a,b)=>a.localeCompare(b,'en')).map(option).join('')+'</optgroup>').join('')}
 function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=fallbackRegion();const area=document.querySelector('#area');area.innerHTML='📍 '+esc(region)+' ▾';area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';updateRegionActivityHints()}
@@ -100,7 +101,7 @@ function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Bo
 function regionsWithTodayPosts(now=Date.now()){
  const active=new Set();if(activityState!=='ready')return active;
  const byId=new Map(spots.map(s=>[s.id,s]));
- for(const p of posts){if(p.spot_id===null||(filter&&String(p.sport_id)!==filter))continue;const spot=byId.get(p.spot_id);if(!spot?.region)continue;const zone=zoneFor(spot);if(dayKey(p.created_at,zone)===dayKey(now,zone))active.add(spot.region)}
+ for(const p of posts){if(p.spot_id===null||(filter&&String(p.sport_id)!==filter))continue;const spot=byId.get(p.spot_id);if(!spot?.region)continue;const zone=zoneFor(spot);if(postIsRelevant(p,now,zone))active.add(spot.region)}
  return active;
 }
 function updateRegionActivityHints(){
@@ -108,7 +109,7 @@ function updateRegionActivityHints(){
  const active=regionsWithTodayPosts();
  for(const row of menu.querySelectorAll('.region-country-regions .region-option[data-region]')){
   const has=active.has(row.dataset.region);row.classList.toggle('region-has-activity',has);
-  if(has){row.setAttribute('aria-label',row.dataset.region+', '+row.querySelector('.region-count').textContent.replace(' ✓','')+', posts today');row.title='Posts today'}else{row.removeAttribute('aria-label');row.removeAttribute('title')}
+  if(has){row.setAttribute('aria-label',row.dataset.region+', '+row.querySelector('.region-count').textContent.replace(' ✓','')+', post activity today');row.title='Post activity today'}else{row.removeAttribute('aria-label');row.removeAttribute('title')}
  }
 }
 function chooseRegion(){
@@ -120,12 +121,12 @@ function chooseRegion(){
  document.body.appendChild(el);updateRegionActivityHints();
 }
 
-const dailyCount=id=>filtered().filter(p=>p.spot_id===id&&todayPost(p)).length;
+const dailyCount=(id,now=Date.now())=>{const zone=zoneFor(spots.find(s=>s.id===id));return filtered().filter(p=>p.spot_id===id&&postIsRelevant(p,now,zone)).length};
 let renderedDay='',sessionRenderedDay='',markers=new Map();
 async function fetchAllPosts(){
  const rows=[];const pageSize=100;
  for(let offset=0;;offset+=pageSize){
-  const batch=checked(await db.from('posts').select('*,author:profiles!posts_user_id_fkey(display_name),comments(id,content,created_at,user_id,author:profiles!comments_user_id_fkey(display_name)),likes(user_id)').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+pageSize-1));
+  const batch=checked(await db.from('posts').select('*,author:profiles!posts_user_id_fkey(display_name),comments(id,content,created_at,user_id,author:profiles!comments_user_id_fkey(display_name)),likes(user_id,created_at)').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+pageSize-1));
   rows.push(...batch);if(batch.length<pageSize)return rows;
  }
 }
@@ -177,12 +178,12 @@ function postTimestamp(value,zone,now=Date.now()){const date=new Date(value);if(
 function commentRow(c){const own=c.user_id===user.id,id=esc(c.id);return '<div class="comment-row" id="comment-row-'+id+'"><div class="comment-display"><p class="muted"><button type="button" class="rider-name" data-rider="'+esc(c.user_id)+'">'+esc(c.author?.display_name||'Rider')+'</button>: <span class="comment-text">'+esc(c.content)+'</span></p>'+(own?'<div class="comment-own-actions"><button type="button" data-edit-comment="'+id+'" aria-label="Edit your comment" title="Edit"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 4 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/></svg></button><button type="button" data-delete-comment="'+id+'" aria-label="Delete your comment" title="Delete"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg></button></div>':'')+'</div>'+(own?'<form class="comment-edit-form" data-comment-edit="'+id+'" hidden><textarea name="comment" aria-label="Edit your comment" required maxlength="500">'+esc(c.content)+'</textarea><div class="comment-edit-actions"><button type="button" class="secondary" data-cancel-comment="'+id+'">Cancel</button><button type="submit" class="primary">Save</button></div></form>':'')+'</div>'}
 function ownComment(id){for(const post of posts){const comment=post.comments.find(c=>c.id===id&&c.user_id===user?.id);if(comment)return {post,comment}}return null}
 function showCommentEditor(id,open){const entry=ownComment(id),row=document.getElementById('comment-row-'+id);if(!entry||!row)return;const display=row.querySelector('.comment-display'),form=row.querySelector('.comment-edit-form');if(!form)return;display.hidden=open;form.hidden=!open;if(open){form.elements.comment.value=entry.comment.content;form.elements.comment.focus()}else display.querySelector('[data-edit-comment]')?.focus()}
-function applyCommentChange(entry,content){const {post,comment}=entry,row=document.getElementById('comment-row-'+comment.id);if(content===null){post.comments=post.comments.filter(c=>c.id!==comment.id);row?.remove();const count=main.querySelector('[data-comments="'+CSS.escape(String(post.id))+'"]');if(count)count.textContent='💬 '+post.comments.length;count?.focus()}else{comment.content=content;if(row){row.outerHTML=commentRow(comment);document.getElementById('comment-row-'+comment.id)?.querySelector('[data-edit-comment]')?.focus()}}}
+function applyCommentChange(entry,content){const {post,comment}=entry,row=document.getElementById('comment-row-'+comment.id);if(content===null){post.comments=post.comments.filter(c=>c.id!==comment.id);row?.remove();const count=main.querySelector('[data-comments="'+CSS.escape(String(post.id))+'"]');if(count)count.textContent='💬 '+post.comments.length;count?.focus();updateRegionActivityHints();refreshMapSessionActivity()}else{comment.content=content;if(row){row.outerHTML=commentRow(comment);document.getElementById('comment-row-'+comment.id)?.querySelector('[data-edit-comment]')?.focus()}}}
 async function changeOwnComment(id,content){if(refreshPromise)await refreshPromise;const entry=ownComment(id);if(!entry)throw Error('This comment is no longer available.');const uid=user.id,e=epoch;if(content!==null){content=content.trim();if(!content||Array.from(content).length>500)throw Error('Enter a comment of 1 to 500 characters.')}const result=checked(await bounded(()=>{const query=content===null?db.from('comments').delete():db.from('comments').update({content});return query.eq('id',id).eq('user_id',uid).select('id,content').maybeSingle()},content===null?'Delete comment':'Edit comment'));if(epoch!==e||user?.id!==uid)return;if(!result)throw Error('This comment is no longer available or could not be changed.');const current=ownComment(id);if(current)applyCommentChange(current,content===null?null:result.content)}
 function card(p){const name=p.author?.display_name||'Rider',spot=spots.find(s=>s.id===p.spot_id),sport=sports.find(s=>s.id===p.sport_id),liked=p.likes.some(l=>l.user_id===user.id),time=postTimestamp(p.created_at,p.spot_id===null?(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'):zoneFor(spot));return '<article class="card"><div class="person"><button type="button" class="avatar rider-avatar" data-rider="'+esc(p.user_id)+'" aria-label="View profile of '+esc(name)+'">'+esc(name[0])+'</button><div><button type="button" class="rider-name" data-rider="'+esc(p.user_id)+'">'+esc(name)+'</button><div class="muted">'+esc(p.spot_id===null?'Worldwide':spot?.name)+' · '+esc(sport?.name)+'</div></div></div><p style="white-space:pre-wrap">'+esc(p.content)+'</p>'+(p.photo_url?'<div data-post-photo="'+esc(p.id)+'">'+(p.photo?'<img class="photo" src="'+esc(p.photo)+'" alt="Session photo" loading="lazy">':'')+'</div>':'')+'<div class="muted">◷ '+esc(time)+(p.wind_knots!=null?' · 💨 '+esc(p.wind_knots)+' kn':'')+'</div><div class="actions"><button class="secondary" data-like="'+p.id+'">'+(liked?'♥':'♡')+' '+p.likes.length+'</button><button class="secondary" data-comments="'+p.id+'">💬 '+p.comments.length+'</button>'+(p.user_id===user.id?'<button class="secondary" data-delete="'+p.id+'">Delete</button>':'')+'</div><div class="comment" id="comments-'+p.id+'" hidden>'+p.comments.map(commentRow).join('')+'<form data-comment="'+p.id+'"><input name="comment" required maxlength="500" placeholder="Write a comment"><button class="secondary">Send</button></form></div></article>'}
 const activeSessionCount=(id,now=Date.now())=>sessions.filter(s=>s.spot_id===id&&(!filter||String(s.sport_id)===filter)&&sessionIsActive(s,now)).length;
 const mapActivityReady=()=>activityState==='ready'&&sessionsState==='ready';
-const activityCount=id=>dailyCount(id)+activeSessionCount(id);
+const activityCount=(id,now=Date.now())=>dailyCount(id,now)+activeSessionCount(id,now);
 function mapSessionsForSelection(){
  const ids=new Set(regionSpots().map(s=>s.id));
  return sessions.filter(s=>ids.has(s.spot_id)&&(selected===null||s.spot_id===selected)&&(!filter||String(s.sport_id)===filter));
@@ -190,7 +191,7 @@ function mapSessionsForSelection(){
 // Keep relevant and previous activity separate, but sort each by publication time.
 function mapActivityEntries(now=Date.now()){
  const entries=[];
- if(activityState==='ready')for(const p of filtered())if(selected===null||p.spot_id===selected){const zone=zoneFor(spots.find(s=>s.id===p.spot_id));entries.push({kind:'post',item:p,key:'post-'+p.id,relevant:dayKey(p.created_at,zone)===dayKey(now,zone)})}
+ if(activityState==='ready')for(const p of filtered())if(selected===null||p.spot_id===selected){const zone=zoneFor(spots.find(s=>s.id===p.spot_id));entries.push({kind:'post',item:p,key:'post-'+p.id,relevant:postIsRelevant(p,now,zone)})}
  if(sessionsState==='ready')for(const s of mapSessionsForSelection())entries.push({kind:'session',item:s,key:'session-'+s.id,relevant:sessionIsActive(s,now)});
  entries.sort((a,b)=>(Date.parse(b.item.created_at)||0)-(Date.parse(a.item.created_at)||0)||a.key.localeCompare(b.key));
  return {current:entries.filter(e=>e.relevant),previous:entries.filter(e=>!e.relevant)};
@@ -198,7 +199,7 @@ function mapActivityEntries(now=Date.now()){
 function mapActivityItemHTML(entry){return '<div data-map-activity-key="'+esc(entry.key)+'">'+(entry.kind==='post'?card(entry.item):sessionCard(entry.item))+'</div>'}
 function mapActivityStatus(entries){
  if(sessionsState!=='ready')return sessionsState==='error'?'<p class="notice" role="status">Sessions unavailable. Tap Refresh to retry.</p>':'<p class="muted" role="status">Loading sessions…</p>';
- return mapActivityReady()&&!entries.length?'<p class="empty">No posts today or active sessions. Be the first to share!</p>':'';
+ return mapActivityReady()&&!entries.length?'<p class="empty">No post activity today or active sessions. Be the first to share!</p>':'';
 }
 function mapPreviousStatus(entries){return mapActivityReady()&&!entries.length?'<p class="empty">No previous activity yet.</p>':''}
 function spotActivityLabel(id){if(!mapActivityReady())return activityState==='error'||sessionsState==='error'?'Activity incomplete':'Loading activity…';const n=activityCount(id);return n+' '+(n===1?'activity':'activities')}
