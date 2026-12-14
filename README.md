@@ -1,10 +1,224 @@
 # 12side-dev
-Development and staging environment for 12side
 
-## DEV v108: Account deletion
+Development and staging environment for [12side](https://12side.app/).
 
-Run `supabase/11_account_deletion.sql` in the DEV SQL Editor before testing. This migration adds self-service hard deletion for the authenticated caller only and restricts residual access tokens of deleted users; the migration does not delete existing accounts. In You → Settings → Delete my account, confirm by typing DELETE. Storage photos (including orphaned uploads) are removed via the Storage API before the final Auth deletion RPC. Existing cascading foreign keys remove personal activity; community spot catalogue entries remain without attribution. The operation cannot be atomic across Storage and Postgres: if a failure occurs after deleting photos, retry with the same account or contact support. Test with disposable DEV accounts, including Google sign-in, photos, sessions and a second unaffected user. Verify Auth user, database rows and Storage objects, and access from a previously issued token. Do not promote to PROD until the migration and full test pass.
+[Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-## DEV v110: Feedback & support
+**DEV release:** v164 (14 December 2026) — relevant and previous Map activity separated and ordered by publication time; promoted to production as v165.
 
-Run `supabase/12_support_requests.sql` in the DEV Supabase SQL Editor. The question-mark icon in You opens a private submission dialog for Feedback or Support. Signed-in users send 3–2000 characters, rate limited to 5 per hour and 20 per day. Server assigns the authenticated user ID and date; retrying an unchanged pending request reuses its UUID. Riders have no select/update privileges on the inbox. Administrators review `public.support_requests` in the Table Editor and can set status to new, reviewed or resolved. Use the user_id to look up the account in Authentication → Users if follow-up is needed; no email is duplicated. Deleting the account cascades to the associated requests. No email notification or in-app reply thread is implemented. Test in DEV and verify the row and access restrictions before promotion.
+DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
+
+## Product vision
+
+**Find your spot. Find your crew.**
+
+12side is a map-first social platform for kitesurfing, surfing and wing sports. It helps riders discover relevant activity at local spots, share conditions and meet other riders without first building a network of followers.
+
+Traditional social networks organize discovery around people and their audiences. 12side instead organizes discovery around a place, a shared sport and the activity happening there. A rider arriving at an unfamiliar spot can discover local activity and connect with people they have never met.
+
+The goal is not to maximize screen time, but to make time spent outside more connected and meaningful. Posts and planned sessions express reported activity and intentions, not verified physical presence.
+
+**Gratification comes from the experiences we accumulate in the physical world, not from digital popularity.**
+
+## Current product
+
+### Map: discover relevant activity
+
+Map opens by default after login. Choose a region and sport to discover activity across all of its compatible spots, without having to tap an individual marker.
+
+A spot's marker displays an **activity count**, not a rider count:
+
+`activity = posts published today + active sessions (today and upcoming)`
+
+- Each post and session counts once; multiple posts by the same rider are counted separately. Participant totals do not contribute to the marker.
+- A future session contributes from the moment it is published until the end of its scheduled day in the spot's local time zone, even after its planned start time.
+- At local midnight, the previous day's posts and expired sessions stop contributing. Future sessions remain relevant.
+- Green markers with a subtle halo signal activity; grey zero markers signal no relevant activity. An ellipsis indicates the full activity count has not been loaded.
+- The selected sport filter applies to both posts and sessions. Worldwide posts without a spot never contribute.
+
+Below the map, two feeds are available:
+
+| Section | Contents |
+| --- | --- |
+| **Activity** | Today's posts and all active sessions, including future sessions |
+| **Previous activity** | Posts from previous local days and expired sessions |
+
+Both sections combine posts and sessions and sort by publication timestamp (`created_at`, newest first), not the session's scheduled start time. Session cards retain their actual planned date and time. Riders can join, leave or share active sessions directly from Map. At local midnight, content moves from Activity to Previous activity as appropriate.
+
+Tap a spot to filter its activity and temporarily hide other markers. The app scrolls to the selected spot's activity; **Show all spots** returns to the region's map, restores its framing and shows the regional feed again. Refresh reloads community information. Reduced-motion preferences are respected.
+
+### Geographic discovery and sport filters
+
+- The centered header region selector shows countries in alphabetical order, collapsed by default. Expand a country to select a region; Worldwide is immediately available at the top.
+- Regions with posts published today matching the active sport filter receive a discreet green highlight without a post or rider count. Region rows show the number of registered spots, not popularity.
+- Kitesurfing, Surfing and Wing filters apply to community discovery and posting. Spot/sport compatibility is managed in the database.
+- Optional startup geolocation selects the nearest supported region when a registered spot is within 150 km. Otherwise it falls back to the rider's saved default region (Worldwide by default). The explicit **My location** action can center the worldwide map on the device position when no registered spots are nearby. Device coordinates are not persisted in Supabase.
+- Set a private default region in You → Settings. This account-level preference follows the rider across devices; temporary changes through the header do not overwrite it.
+
+### Beach and post creation
+
+Beach is the community feed for the selected region and sport. Riders can share messages, optional photographs and wind speed in knots, like posts and comment. The feed does not require following other riders.
+
+Create a post from **Map**, **Beach** or the bottom **Post** tab:
+
+1. Use **Create post** above the map or regional feed, or tap Post.
+2. Choose a compatible sport and a spot in the selected region. The sport filter is preselected when compatible.
+3. Add a message and optionally a photo or wind speed, then publish.
+
+The region can be changed directly from the header inside the composer. Compatible sports and spots update without discarding text, wind or the selected photo. **Create post here** on a specific spot preselects and fixes that spot until the region is changed. Publishing from Beach returns to Beach; Map and Post return to the appropriate map view for spot-based posts.
+
+With Worldwide selected, riders may choose a physical spot or **Worldwide (no spot)** to start a global conversation. Sport selection is still required. A global post appears in Beach when Worldwide is selected and in the author's post history; it does not appear on Map, activate markers or add a visited spot. Global posting returns to Beach.
+
+Photos span the full width of the post card with square corners; the existing card layout is retained. Post timestamps are generated at publication, displayed in the spot's local time (device local time for global posts), and show **Yesterday** for the preceding local day. The composer does not request a session time.
+
+Users can delete their own posts and edit or delete their own comments. Comment actions use pencil and trash icons on the right and deletion requires confirmation. Only the comment content is editable; database policies enforce authorship.
+
+### Sessions: from planning to collective memory
+
+Sessions is both an outing-planning tool and a history of local sporting activity.
+
+- Plan a session at a compatible spot with a future date and time interpreted in the spot's time zone.
+- Join or leave an active session, view registered rider profiles, share it, or cancel a session you organize.
+- Registration remains open until the end of the scheduled local calendar day, including after the planned start time; future sessions are joinable before that day.
+- The Sessions tab lists **Today & upcoming sessions** by earliest scheduled start, and past sessions by scheduled start descending (ten initially, more on demand). Region, Worldwide and My sessions filters are available.
+- Past sessions are read-only in the interface and remain part of the community's history. Cancelled sessions are removed. No history expiry is imposed.
+- A green badge on Sessions signals relevant sessions organized by other riders that have not been viewed in the selected region. Seen state is local per account/device, not synchronized.
+
+Map presents sessions alongside posts, using publication time instead of scheduled start time to order each activity section.
+
+Planned sessions and participant lists are records of intentions and registrations, not proof of attendance or that an outing took place.
+
+### Rider Journey: collect places, not followers
+
+Tap **Spots visited** in your profile or another rider's profile to explore a worldwide map of their recorded activity.
+
+| Map | Purpose | Markers |
+| --- | --- | --- |
+| Map | Current and relevant community activity | Total of today's posts and active sessions |
+| Rider Journey | A rider's personal geographic history | One flag per distinct spot with a published post |
+
+Flags are collected automatically from spot-based posts across all regions and sports. Repeated posts at the same spot do not create another flag. Tap a flag to see location, post count and sports; the list below the map also lets riders locate a spot.
+
+This is exploration-oriented gamification: the collection grows through shared experiences, not popularity. Flags are records of published activity rather than GPS-verified visits. No additional location history is collected. Deleting all posts at a spot removes its flag; global posts and session participation do not create flags.
+
+### Community-created spots
+
+If a spot is missing, use **Add spot**. Enter the name, select sports and place a pin. Geoapify reverse geocoding retrieves country, region and IANA time zone; the rider controls the actual pin location. Geographic fields are read-only; incomplete or invalid results prevent submission. Matches more than 500 m away generate a warning, with extra guidance for matches more than 5 km away.
+
+New spots and their sport associations are created immediately through an authenticated, validated database function; there is no prior approval requirement. The composer opens with the new spot preselected, but posting is optional. Other riders see new spots on catalogue refresh.
+
+The database blocks spots within 10 m of an existing location, requires duplicate confirmation within 500 m and limits creation to five spots per account per rolling 24 hours. Creator attribution and historical submissions are preserved. Geographic API results are validated in the frontend, not independently verified by the server. The catalogue grows dynamically; coordinates, sport compatibility and local access information are community information, not safety advice.
+
+### Accounts, notifications and sharing
+
+- Email/password registration, email confirmation, password recovery, Google sign-in and automatic rider profile creation are supported. Profiles show biography, posts, recorded spots and sports, without a follow relationship.
+- In-app notifications cover likes and comments on your posts and riders joining sessions you organize. Unread counts and direct navigation are supported. Join notifications are removed when the participant leaves or the session is cancelled. No device push notifications are implemented.
+- Share the app from the header, or share a specific spot or session using native sharing or a copyable invitation. Production destination links use `https://12side.app/?spot=ID` and `https://12side.app/?session=UUID`. Community content requires authentication. The shared destination can be recovered within the same browser tab for up to 24 hours after sign-in; a separate confirmation-email tab may require reopening the link. Cancelled sessions display an unavailable message.
+- If an authenticated profile no longer exists or a session is unrecoverable, startup resets only the environment-specific local authentication state and returns to sign-in. Temporary startup failures provide retry and back-to-sign-in controls.
+
+### Installation, help and account settings
+
+12side is a mobile-first web application that can be added to the home screen without an app-store download; Internet access is required.
+
+- On iPhone, open the app in Safari. If Share is not directly visible, open the **Page Menu** (the three horizontal lines beside the address bar), then Share. Use View More/More if necessary, choose Add to Home Screen and confirm Add.
+- On Android, open the app in Chrome and use the browser menu to add it to the home screen or install it if available.
+- **How to install 12side** is a prominent button in You, with English and Italian instructions. The same installation guide is available in the app share dialog. Instructions are on demand, not an automatic prompt.
+- **Info** in Map opens a bilingual English/Italian guide to markers, regional discovery and each section. Its language selector does not change the app's main language.
+- A version checker offers an update when a new frontend release is available; the version is shown in You. Startup loads the catalogue before all activity and signed photos finish. Bounded waits and retry controls reduce indefinite loading.
+
+### Privacy, account deletion and support
+
+Public legal pages are linked from authentication and settings. The service is intended for adults aged 18 or over. Provider retention and transfer arrangements, moderation and account deletion procedures require ongoing operational review.
+
+**Self-service deletion:** You → Settings → Delete my account requires typing DELETE. The app validates the caller, removes their Storage photos and orphaned uploads, then deletes the Auth user. Cascading foreign keys remove associated personal activity; community spot records are retained without attribution. Deleted users' residual access tokens are restricted. Storage and Postgres deletion cannot be atomic: partial failures may need a retry with the same account or manual support. The migration itself does not delete existing accounts.
+
+**Feedback & Support:** the question-mark icon in You opens a private form for signed-in riders. Messages are 3–2000 characters, limited to five per hour and twenty per 24 hours. The server assigns identity and time; unchanged retries reuse a request UUID. Riders cannot read or edit the private inbox. Administrators review `public.support_requests` and set status to new, reviewed or resolved; they may look up the user in Authentication for follow-up. No email is duplicated, no automated email delivery or in-app reply thread is implemented. Account deletion cascades to the user's support requests.
+
+## Architecture
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | HTML, CSS, vanilla JavaScript |
+| Hosting | GitHub Pages, no build required |
+| Mapping | Leaflet 1.9.4 + OpenStreetMap |
+| Reverse geocoding | Geoapify, separate origin-restricted browser keys |
+| Authentication | Supabase Auth (email/password and Google OAuth) |
+| Database | Supabase PostgreSQL |
+| Images | Private Supabase Storage bucket `post-images` |
+| Access control | PostgreSQL Row Level Security and Storage policies |
+
+Cloudflare manages DNS for the production custom domain; GitHub Pages serves the application over HTTPS. DEV has an independent GitHub Pages origin, isolated Supabase project and Geoapify key. The environments use separate Google OAuth clients. Never expose database passwords, service-role credentials or OAuth client secrets in frontend code. Browser-accessible publishable keys are governed by RLS and origin restrictions where applicable.
+
+Authenticated riders can read community content. Owner policies restrict writes; participant registration is checked against the session's local date. Photos are compressed client-side, stored in user-specific folders and retrieved via temporary signed URLs. Account preferences and support requests have narrower access rules.
+
+### Data model
+
+| Table | Purpose |
+| --- | --- |
+| `auth.users` | Authentication identities and protected account information |
+| `public.profiles` | Rider profiles linked to Auth UUIDs |
+| `public.sports` | Supported sports |
+| `public.spots` | Community spots, geographic context, IANA time zones and creator attribution |
+| `public.spot_sports` | Many-to-many spot/sport compatibility |
+| `public.posts` | Published reports and global conversations; nullable `spot_id`, sport, author, photo, wind, `created_at` |
+| `public.comments` | Post comments; owner-only edit of content and deletion |
+| `public.likes` | User/post likes |
+| `public.spot_submissions` | Historical submissions and moderation records |
+| `public.notifications` | Recipient-only interaction notifications |
+| `public.sessions` | Planned outings, `starts_at` and publication `created_at` |
+| `public.session_participants` | Registered participants |
+| `public.rider_preferences` | Private account-level default region |
+| `public.support_requests` | Private feedback/support inbox |
+
+A database trigger creates a profile for new Auth users without overwriting existing profiles. Composite foreign keys enforce compatibility of physical spots and sports for posts and sessions. A null post spot represents Worldwide, not a physical spot. Session eligibility is governed by the local calendar date rather than by the start hour.
+
+### Supabase migrations
+
+Tracked SQL files are applied manually in the correct environment's SQL Editor; publishing the frontend does not apply database migrations automatically. Use the existing database state and migration history; do not blindly execute the initial schema or seed scripts against a populated project.
+
+| Migration | Purpose |
+| --- | --- |
+| `04_notifications.sql` | Notification inbox and triggers |
+| `05_sessions.sql`, `06_session_notifications.sql` | Sessions, participation, notifications |
+| `07_normalize_spot_regions.sql` (PROD) | Historical normalization of production regions |
+| `08_direct_spot_creation.sql` | Direct spot creation, duplicate and quota safeguards |
+| `09_default_region.sql` | Private default-region preference |
+| `10_google_profile.sql` | Google-compatible profile creation |
+| `11_account_deletion.sql` | Authenticated self-deletion and residual-token restrictions |
+| `12_support_requests.sql` | Private support inbox and rate-limited submission |
+| `13_comment_editing.sql` | Content-only updates by the comment author |
+| `14_worldwide_posts.sql` | Nullable post spot for global conversations |
+| `15_session_registration_until_end_of_day.sql` | Registration until the spot's local end of day |
+
+Initial schema, security and seed scripts (`01`–`03`) are available in the DEV repository. Migration testing should use isolated accounts, including accounts with photos, sessions and comments. In particular, verify the self-deletion operation against disposable accounts and ensure an unaffected second account and previously issued tokens behave correctly.
+
+## Development and releases
+
+- `index.html`: app shell, navigation, dialogs, legal/help links and asset/version checker
+- `community.js`: application logic, mapping, Supabase queries, activity, sessions and accounts
+- `style.css`: mobile-first UI
+- `geo-config.js`: environment-specific browser geocoding configuration
+- `privacy.html` and `terms.html`: public legal pages
+- `supabase/`: tracked database migrations
+
+DEV-only configuration: `dev-config.js`. Do not promote this file or replace production's domain, icons or backend configuration.
+
+The root of `main` is served through GitHub Pages. No build step is required. For local frontend testing, serve the directory (e.g. `python -m http.server 8000`); use an isolated DEV backend and correctly configured auth redirects/allowed origins. Do not use production credentials or data for isolated tests.
+
+1. Implement and test changes in the [12side-dev repository](https://github.com/martinmarkpalmisano/12side-dev).
+2. Update version metadata and versioned asset URLs in the application shell for application releases; DEV uses even release numbers, PROD odd.
+3. Test the DEV frontend (including iPhone and Android where practical) and any required SQL migration before promotion.
+4. Promote only validated application changes to the [12side production repository](https://github.com/martinmarkpalmisano/12side). Preserve environment-specific configuration, authentication redirects, branding and storage keys.
+5. Verify the GitHub Pages deployment result. Apply required SQL migrations to the correct environment and verify affected features end to end. README-only updates do not require a version bump.
+
+Historical rollback references include `backup/v33` and `backup/v56` in production. DEV app invitations point to the official production homepage; DEV spot/session destination links use DEV data and its own origin.
+
+## Community pilot limitations and roadmap
+
+- No verified live presence, weather forecast, direct messaging, following or device push notifications.
+- Data refreshes on request and selected lifecycle events; real-time synchronization is not implemented.
+- Community posts and session history are currently retrieved by the client; scalable geographic querying, server-side pagination and activity aggregation are future work.
+- Content reporting and broader moderation/abuse prevention remain priorities, alongside more complete multi-device and mobile end-to-end testing, privacy documentation review and reliable email delivery.
+- Spot information and planned activity are not safety advice. Always assess actual weather, sea conditions, local restrictions and personal ability before entering the water.
+
+12side is a community pilot focused on real-world connection, not a fully validated public service.
