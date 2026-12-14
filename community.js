@@ -35,7 +35,7 @@ function shareButton(kind,id){return '<button type="button" class="secondary" st
 async function shareDestination(kind,id){const item=kind==='spot'?spots.find(x=>String(x.id)===id):tab==='shared-session'&&sharedSession?.id===id?sharedSession:tab==='notification-session'&&notificationSession?.id===id?notificationSession:sessions.find(x=>x.id===id);if(!item)return;const spot=kind==='spot'?item:spots.find(x=>x.id===item.spot_id);const sport=kind==='session'?sports.find(x=>x.id===item.sport_id):null;const title=kind==='spot'?(spot?.name||'Spot')+' on 12side':(sport?.name||'Riding')+' session at '+(spot?.name||'a spot');const u=new URL(redirect);u.searchParams.set(kind,id);const url=u.href;const date=kind==='session'?new Date(item.starts_at).toLocaleString(undefined,{timeZone:zoneFor(spot),weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'short'}):'';const text=kind==='spot'?'Discover '+(spot?.name||'this spot')+' on 12side. Find your spot. Find your crew.':title+' · '+date+' · View on 12side.';if(navigator.share){try{await navigator.share({title,text,url});return}catch(err){if(err?.name==='AbortError')return}}try{await navigator.clipboard.writeText(text+'\n'+url);alert('Invitation copied.')}catch{window.prompt('Copy this invitation:',text+'\n'+url)}}
 let sharedSession=null,sharedSessionId=null,sharedSessionState='idle',sharedSessionToken=0;
 function renderSharedSession(){main.innerHTML='<button class="secondary" data-tab="sessions">← Sessions</button><h1>Shared session</h1>'+(sharedSessionState==='loading'?'<p class="muted" role="status">Loading session…</p>':sharedSessionState==='error'?'<p class="notice">Session unavailable. Tap Retry to try again.</p><button class="secondary" data-shared-session-retry="1">Retry</button>':sharedSession?sessionCard(sharedSession):'<p class="empty">This session is no longer available.</p>')}
-async function loadSharedSession(id){const token=++sharedSessionToken,e=epoch;sharedSessionId=id;sharedSession=null;sharedSessionState='loading';if(tab==='shared-session')render();try{const row=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))').eq('id',id).maybeSingle(),'Shared session'));if(token!==sharedSessionToken||e!==epoch)return;sharedSession=row;sharedSessionState='ready';if(tab==='shared-session'&&row){const spot=spots.find(x=>x.id===row.spot_id);if(spot?.region){region=spot.region;selected=null;localCenter=null}}}catch(err){if(token!==sharedSessionToken||e!==epoch)return;sharedSessionState='error';console.warn('Shared session',msg(err))}if(tab==='shared-session')render()}
+async function loadSharedSession(id){const token=++sharedSessionToken,e=epoch;sharedSessionId=id;sharedSession=null;sharedSessionState='loading';if(tab==='shared-session')render();try{const row=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))').eq('id',id).maybeSingle(),'Shared session'));if(token!==sharedSessionToken||e!==epoch)return;sharedSession=row;sharedSessionState='ready';if(tab==='shared-session'&&row){const spot=spots.find(x=>x.id===row.spot_id);if(spot?.region){region=spot.region;selected=null;localCenter=null}}}catch(err){if(token!==sharedSessionToken||e!==epoch)return;sharedSessionState='error';console.warn('Shared session',msg(err))}if(tab==='shared-session')render()}
 function applyShareTarget(){const target=consumeShare();if(!target)return false;locationRequest++;filter='';localCenter=null;if(target.kind==='spot'){const spot=spots.find(x=>String(x.id)===target.id);if(!spot){notice='This shared spot is no longer available.';return true}region=spot.region||'Worldwide';selected=spot.id;tab='map';return true}sharedSessionId=target.id;sharedSessionState='loading';tab='shared-session';void loadSharedSession(target.id);return true}
 
 function clearMap(){if(map){map.remove();map=null}markers.clear()}
@@ -185,30 +185,44 @@ const mapActivityReady=()=>activityState==='ready'&&sessionsState==='ready';
 const activityCount=id=>dailyCount(id)+activeSessionCount(id);
 function mapSessionsForSelection(now=Date.now()){
  const ids=new Set(regionSpots().map(s=>s.id));
- return sessions.filter(s=>ids.has(s.spot_id)&&(selected===null||s.spot_id===selected)&&(!filter||String(s.sport_id)===filter)&&sessionIsActive(s,now)).sort((a,b)=>Date.parse(a.starts_at)-Date.parse(b.starts_at));
+ return sessions.filter(s=>ids.has(s.spot_id)&&(selected===null||s.spot_id===selected)&&(!filter||String(s.sport_id)===filter)&&sessionIsActive(s,now));
 }
-function mapSessionSections(){
- if(sessionsState!=='ready')return {today:sessionsState==='error'?'<p class="notice" role="status">Sessions unavailable. Tap Refresh to retry.</p>':'<p class="muted" role="status">Loading sessions…</p>',upcoming:''};
- const now=Date.now(),active=mapSessionsForSelection(now),today=active.filter(s=>sessionIsToday(s,now)),upcoming=active.filter(s=>!sessionIsToday(s,now));
- return {today:today.length?'<h3 class="map-session-heading">Today’s sessions</h3>'+today.map(sessionCard).join(''):'',upcoming:upcoming.length?'<h2>Upcoming sessions</h2>'+upcoming.map(sessionCard).join(''):''};
+// Publication time, not the planned start time, determines the shared feed order.
+function mapActivityEntries(now=Date.now()){
+ const entries=[];
+ if(activityState==='ready')for(const p of filtered())if(selected===null||p.spot_id===selected)entries.push({kind:'post',item:p,key:'post-'+p.id});
+ if(sessionsState==='ready')for(const s of mapSessionsForSelection(now))entries.push({kind:'session',item:s,key:'session-'+s.id});
+ return entries.sort((a,b)=>(Date.parse(b.item.created_at)||0)-(Date.parse(a.item.created_at)||0)||a.key.localeCompare(b.key));
+}
+function mapActivityItemHTML(entry){return '<div data-map-activity-key="'+esc(entry.key)+'">'+(entry.kind==='post'?card(entry.item):sessionCard(entry.item))+'</div>'}
+function mapActivityStatus(entries){
+ if(sessionsState!=='ready')return sessionsState==='error'?'<p class="notice" role="status">Sessions unavailable. Tap Refresh to retry.</p>':'<p class="muted" role="status">Loading sessions…</p>';
+ return mapActivityReady()&&!entries.length?'<p class="empty">No posts or active sessions yet. Be the first to share!</p>':'';
 }
 function spotActivityLabel(id){if(!mapActivityReady())return activityState==='error'||sessionsState==='error'?'Activity incomplete':'Loading activity…';const n=activityCount(id);return n+' '+(n===1?'activity':'activities')}
 function refreshMapSessionActivity(){
  if(tab!=='map')return;
  markers.forEach((marker,id)=>marker.setIcon(markerIcon(id)));
- const sections=mapSessionSections(),today=document.getElementById('map-today-sessions'),upcoming=document.getElementById('map-upcoming-sessions'),total=document.getElementById('spot-activity-count');
- if(today)today.innerHTML=sections.today;if(upcoming)upcoming.innerHTML=sections.upcoming;if(total&&selected!==null)total.textContent=spotActivityLabel(selected);
+ const feed=document.getElementById('map-activity-feed'),status=document.getElementById('map-activity-status'),total=document.getElementById('spot-activity-count');
+ if(total&&selected!==null)total.textContent=spotActivityLabel(selected);
+ if(!feed||!status)return;
+ const entries=mapActivityEntries(),keys=new Set(entries.map(e=>e.key)),existing=new Map();
+ for(const node of [...feed.children]){const key=node.dataset.mapActivityKey;if(!keys.has(key))node.remove();else existing.set(key,node)}
+ // Keep existing post nodes and comment drafts intact when session data arrives.
+ entries.forEach((entry,i)=>{
+  let node=existing.get(entry.key);
+  if(!node){const template=document.createElement('template');template.innerHTML=mapActivityItemHTML(entry);node=template.content.firstElementChild}
+  else if(entry.kind==='session')node.innerHTML=sessionCard(entry.item);
+  if(feed.children[i]!==node)feed.insertBefore(node,feed.children[i]||null);
+ });
+ status.innerHTML=mapActivityStatus(entries);
 }
 function spotList(){
  const el=document.querySelector('#spot-list');if(!el)return;
  const choices='<div class="filters">'+compatibleSpots(filter).map(s=>'<button class="chip '+(selected===s.id?'active':'')+'" data-spot="'+s.id+'">'+esc(s.name)+'</button>').join('')+'</div>';
  const header=selected===null?choices:'<div class="actions"><button class="secondary" data-clear-spot="1">← Show all spots</button></div>'+choices+'<div class="profile-heading"><h2>'+esc(spots.find(s=>s.id===selected)?.name)+'</h2>'+shareButton('spot',selected)+'</div><p id="spot-activity-count" class="muted">'+esc(spotActivityLabel(selected))+'</p><button class="primary wide" data-post-spot="'+selected+'">＋ Create post here</button>';
- const title=selected===null?'Today · '+esc(region==='Worldwide'?'All regions':region):'Today';
- const sections=mapSessionSections();
- const all=activityState==='ready'?filtered().filter(p=>selected===null||p.spot_id===selected):[],today=all.filter(todayPost),history=all.filter(p=>!todayPost(p));
- const todayPosts=activityState==='ready'?(today.map(card).join('')||'<p class="empty">No posts today. Be the first to share!</p>'):'';
- const previous=activityState==='ready'?'<h2>Previous posts</h2>'+(history.map(card).join('')||'<p class="empty">No previous posts yet.</p>'):'';
- el.innerHTML=header+'<h2>'+title+'</h2><div id="map-today-sessions">'+sections.today+'</div>'+todayPosts+'<div id="map-upcoming-sessions">'+sections.upcoming+'</div>'+previous;
+ const title=selected===null?'Activity · '+esc(region==='Worldwide'?'All regions':region):'Activity',entries=mapActivityEntries();
+ el.innerHTML=header+'<h2>'+title+'</h2><div id="map-activity-status">'+mapActivityStatus(entries)+'</div><div id="map-activity-feed">'+entries.map(mapActivityItemHTML).join('')+'</div>';
 }
 function syncMarkerVisibility(){if(!map)return;markers.forEach((marker,id)=>{const visible=selected===null||selected===id;if(visible&&!map.hasLayer(marker))marker.addTo(map);else if(!visible&&map.hasLayer(marker))map.removeLayer(marker);if(visible)marker.setZIndexOffset(selected===id?1000:0)})}
 function fitRegionalMap(){if(!map)return;const visible=compatibleSpots(filter);if(localCenter&&selected===null)map.setView(localCenter,10,{animate:false});else if(visible.length)map.fitBounds(L.latLngBounds(visible.map(s=>[s.latitude,s.longitude])),{padding:[35,35],maxZoom:12,animate:false});else map.setView([27.96,-15.58],10,{animate:false})}
@@ -359,7 +373,7 @@ function renderNotificationSession(){
 }
 async function loadNotificationSession(id){
  const token=++notificationSessionToken,e=epoch;notificationSession=null;notificationSessionState='loading';render();
- try{const row=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))').eq('id',id).maybeSingle(),'Notification session'));if(token!==notificationSessionToken||e!==epoch)return;notificationSession=row;notificationSessionState='ready'}catch(err){if(token!==notificationSessionToken||e!==epoch)return;notificationSessionState='error';console.warn('Notification session',msg(err))}if(tab==='notification-session')render();
+ try{const row=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))').eq('id',id).maybeSingle(),'Notification session'));if(token!==notificationSessionToken||e!==epoch)return;notificationSession=row;notificationSessionState='ready'}catch(err){if(token!==notificationSessionToken||e!==epoch)return;notificationSessionState='error';console.warn('Notification session',msg(err))}if(tab==='notification-session')render();
 }
 function renderNotificationPost(){const p=posts.find(x=>x.id===notificationPost?.post_id);main.innerHTML='<button class="secondary" data-inbox-list="1">← Notifications</button><h1>Post</h1>'+(p?card(p):'<p class="muted">'+(activityState==='loading'?'Loading post…':'This post is unavailable.')+'</p>');if(p&&notificationPost.kind==='comment'){const el=document.getElementById('comments-'+p.id);if(el)el.hidden=false}}
 async function markNotifications(id=null){const uid=user?.id,e=epoch;if(!uid)return;let q=db.from('notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',uid).is('read_at',null);if(id)q=q.eq('id',id);checked(await bounded(()=>q,'Mark notifications read',8000));if(e!==epoch)return;const now=new Date().toISOString();inbox=inbox.map(n=>(!id||n.id===id)&&!n.read_at?{...n,read_at:now}:n);void refreshInbox(true)}
@@ -367,7 +381,7 @@ async function openNotification(id){const n=inbox.find(x=>x.id===id);if(!n)retur
 setInterval(()=>{if(user&&profile&&!document.hidden&&!busy){void refreshInbox(tab!=='notifications');void refreshSessionPreview()}},30000);
 async function loadSessions(){
  const e=epoch,t=++sessionsToken;if(!user)return;sessionsState='loading';if(tab==='sessions')render();else refreshMapSessionActivity();
- try{const rows=[];for(let offset=0;;offset+=100){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))') .order('starts_at',{ascending:false}).order('id').range(offset,offset+99),'Sessions'));if(e!==epoch||t!==sessionsToken)return;rows.push(...batch);if(batch.length<100)break}sessions=rows;sessionsState='ready';sessionPreview=rows.filter(s=>sessionIsActive(s));sessionPreviewReady=true;updateSessionBadge()}catch(err){if(e!==epoch||t!==sessionsToken)return;sessionsState='error';console.warn('Sessions',msg(err))}if(tab==='sessions')render();else refreshMapSessionActivity();
+ try{const rows=[];for(let offset=0;;offset+=100){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))') .order('starts_at',{ascending:false}).order('id').range(offset,offset+99),'Sessions'));if(e!==epoch||t!==sessionsToken)return;rows.push(...batch);if(batch.length<100)break}sessions=rows;sessionsState='ready';sessionPreview=rows.filter(s=>sessionIsActive(s));sessionPreviewReady=true;updateSessionBadge()}catch(err){if(e!==epoch||t!==sessionsToken)return;sessionsState='error';console.warn('Sessions',msg(err))}if(tab==='sessions')render();else refreshMapSessionActivity();
 }
 function sessionCard(s){
  const spot=spots.find(x=>x.id===s.spot_id),sport=sports.find(x=>x.id===s.sport_id),own=s.organizer_id===user.id,members=s.members||[],joined=members.some(m=>m.user_id===user.id),name=s.organizer?.display_name||'Rider';
