@@ -322,3 +322,7 @@ body > #update-screen { background: linear-gradient(150deg,#e6f4ed,#f8fbf8); col
 .map-view .leaflet-tooltip-bottom::before { border-bottom-color: #123947; }
 .map-view .leaflet-tooltip-left::before { border-left-color: #123947; }
 .map-view .leaflet-tooltip-right::before { border-right-color: #123947; }
+
+/* Paired actions for the selected spot. */
+.spot-create-actions { margin: 16px 0 12px; }
+@media (max-width:360px) { .spot-create-actions .map-create-post { font-size: 13px; } }
