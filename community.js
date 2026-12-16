@@ -95,8 +95,8 @@ const zoneFor=s=>s?.timezone||(s?.country==='Italy'?'Europe/Rome':'Atlantic/Cana
 const dayFormats=new Map();
 const dayKey=(d,zone)=>{if(!dayFormats.has(zone))dayFormats.set(zone,new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}));return dayFormats.get(zone).format(new Date(d))};
 const daySignature=()=>[...new Set(spots.map(zoneFor))].sort().map(z=>dayKey(Date.now(),z)).join('|');
-// A post is relevant for the local day of publication or any existing new interaction.
-function postIsRelevant(p,now=Date.now(),zone=zoneFor(spots.find(s=>s.id===p.spot_id))){const today=dayKey(now,zone);const isToday=value=>value!=null&&Number.isFinite(Date.parse(value))&&dayKey(value,zone)===today;return isToday(p.created_at)||(p.likes||[]).some(l=>isToday(l.created_at))||(p.comments||[]).some(c=>isToday(c.created_at))}
+// A post is relevant for its local publication day or a new existing comment; likes never revive it.
+function postIsRelevant(p,now=Date.now(),zone=zoneFor(spots.find(s=>s.id===p.spot_id))){const today=dayKey(now,zone);const isToday=value=>value!=null&&Number.isFinite(Date.parse(value))&&dayKey(value,zone)===today;return isToday(p.created_at)||(p.comments||[]).some(c=>isToday(c.created_at))}
 function fallbackRegion(){return defaultRegion==='Worldwide'||spots.some(s=>s.region===defaultRegion)?defaultRegion:'Worldwide'}
 function defaultRegionOptions(){const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Set());groups.get(country).add(spot.region)}const option=name=>'<option value="'+esc(name)+'" '+(name===fallbackRegion()?'selected':'')+'>'+esc(name)+'</option>';return option('Worldwide')+[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>'<optgroup label="'+esc(country)+'">'+[...regions].sort((a,b)=>a.localeCompare(b,'en')).map(option).join('')+'</optgroup>').join('')}
 function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=fallbackRegion();const area=document.querySelector('#area');area.innerHTML=uiIcon('pin',15)+'<span class="area-label">'+esc(region)+'</span>'+uiIcon('chevron',13,'area-chevron');area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';updateRegionActivityHints()}
@@ -131,7 +131,7 @@ let renderedDay='',sessionRenderedDay='',markers=new Map();
 async function fetchAllPosts(){
  const rows=[];const pageSize=100;
  for(let offset=0;;offset+=pageSize){
-  const batch=checked(await db.from('posts').select('*,author:profiles!posts_user_id_fkey(display_name),comments(id,content,created_at,user_id,author:profiles!comments_user_id_fkey(display_name)),likes(user_id,created_at)').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+pageSize-1));
+  const batch=checked(await db.from('posts').select('*,author:profiles!posts_user_id_fkey(display_name),comments(id,content,created_at,user_id,author:profiles!comments_user_id_fkey(display_name)),likes(user_id)').order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+pageSize-1));
   rows.push(...batch);if(batch.length<pageSize)return rows;
  }
 }

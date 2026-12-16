@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v182 — region activity highlights now include relevant posts and active/upcoming sessions, matching the Map activity rules. Deep Atlantic visual theme retained.
+**DEV release:** v184 — only new comments (not likes) can reactivate older posts in the Map activity feed and indicators.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -28,11 +28,11 @@ Map opens by default after login. Choose a region and sport to discover activity
 
 A spot's marker displays an **activity count**, not a rider count:
 
-`activity = posts published or receiving a new like/comment today + active sessions (today and upcoming)`
+`activity = posts published or receiving a new comment today + active sessions (today and upcoming)`
 
 - Each post and session counts once; multiple posts by the same rider are counted separately. Participant totals do not contribute to the marker.
 - A future session contributes from the moment it is published until the end of its scheduled day in the spot's local time zone, even after its planned start time.
-- At the spot's local midnight, posts without activity in the new day and expired sessions stop contributing. A new like or comment can reactivate an older post; each post counts once even with multiple interactions. Removing the last qualifying interaction from an older post removes its relevance. Future sessions remain relevant.
+- At the spot's local midnight, posts without activity in the new day and expired sessions stop contributing. A new comment can reactivate an older post; likes never reactivate it. Each post counts once even with multiple comments. Removing the last qualifying comment from an older post removes its relevance. Future sessions remain relevant.
 - Green markers with a subtle halo signal activity; grey zero markers signal no relevant activity. An ellipsis indicates the full activity count has not been loaded.
 - The selected sport filter applies to both posts and sessions. Worldwide posts without a spot never contribute.
 
@@ -40,8 +40,8 @@ Below the map, two feeds are available:
 
 | Section | Contents |
 | --- | --- |
-| **Activity** | Posts published or receiving a new like or comment today, and all active sessions including future sessions |
-| **Previous activity** | Older posts without a new like or comment today, and expired sessions |
+| **Activity** | Posts published or receiving a new comment today, and all active sessions including future sessions |
+| **Previous activity** | Older posts without a new comment today, and expired sessions |
 
 Both sections combine posts and sessions and sort by publication timestamp (`created_at`, newest first), not the session's scheduled start time. Session cards retain their actual planned date and time. Riders can join, leave or share active sessions directly from Map. At local midnight, content moves from Activity to Previous activity as appropriate.
 
@@ -50,7 +50,7 @@ Tap a spot to filter its activity and temporarily hide other markers. The app sc
 ### Geographic discovery and sport filters
 
 - The centered header region selector shows countries in alphabetical order, collapsed by default. Expand a country to select a region; Worldwide is immediately available at the top.
-- Regions with relevant posts (published or receiving a new like or comment today) or active and upcoming sessions matching the active sport filter receive a green highlight without a post, session or rider count. Region rows show the number of registered spots, not popularity.
+- Regions with relevant posts (published or receiving a new comment today) or active and upcoming sessions matching the active sport filter receive a green highlight without a post, session or rider count. Region rows show the number of registered spots, not popularity.
 - Kitesurfing, Surfing and Wing filters apply to community discovery and posting. Spot/sport compatibility is managed in the database.
 - Optional startup geolocation selects the nearest supported region when a registered spot is within 150 km. Otherwise it falls back to the rider's saved default region (Worldwide by default). The explicit **My location** action can center the worldwide map on the device position when no registered spots are nearby. Device coordinates are not persisted in Supabase.
 - Set a private default region in You → Settings. This account-level preference follows the rider across devices; temporary changes through the header do not overwrite it.
