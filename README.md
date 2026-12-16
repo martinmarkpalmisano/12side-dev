@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v190 — open post notifications with a targeted refresh of the post, comments and likes. Display cached content while loading, update the shared post catalogue, preserve comment drafts, and provide a retry or unavailable state without reloading the community. Retains the v188 smooth Map / Beach navigation and synchronized sessions.
+**DEV release:** v192 — consistent region-aware session planning from Map and Sessions. Changing the header region updates only the dependent sport and spot selectors, retaining the entered date, time and message. Includes the v190 targeted notification refresh, smooth navigation and synchronized sessions.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -77,7 +77,7 @@ Users can delete their own posts and edit or delete their own comments. Comment 
 
 Sessions is both an outing-planning tool and a history of local sporting activity.
 
-- Plan a session at a compatible spot with a future date and time interpreted in the spot's time zone.
+- Plan a session at a compatible spot with a future date and time interpreted in the spot's time zone. Both Map and Sessions use the region selected in the header (Worldwide allows registered spots globally); a plan opened from a specific marker retains that spot until the region changes. Changing region preserves the entered date, local time and message, retains compatible selections and requires reselection when necessary.
 - Join or leave an active session, view registered rider profiles, share it, or cancel a session you organize.
 - Registration remains open until the end of the scheduled local calendar day, including after the planned start time; future sessions are joinable before that day.
 - The Sessions tab lists **Today & upcoming sessions** by earliest scheduled start, and past sessions by scheduled start descending (ten initially, more on demand). Region, Worldwide and My sessions filters are available.
@@ -196,7 +196,7 @@ Initial schema, security and seed scripts (`01`–`03`) are available in the DEV
 
 ### Session synchronization regression tests
 
-Run `node --test tests/*.test.cjs` from the repository root. The tests exercise the frontend session coordinator and activity refresh using mock data only; they do not connect to Supabase. The refresh tests cover cold loads, warm delayed and failed reads, keyed card updates and photo caching. Notification tests cover cached and missing posts, deletion, retry, expired auth, out-of-order reads and synchronization with a concurrent full refresh. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
+Run `node --test tests/*.test.cjs` from the repository root. The tests exercise the frontend session coordinator and activity refresh using mock data only; they do not connect to Supabase. The refresh tests cover cold loads, warm delayed and failed reads, keyed card updates and photo caching. Notification tests cover cached and missing posts, deletion, retry, expired auth, out-of-order reads and synchronization with a concurrent full refresh. Planner tests cover both entry points, pinned spots, regional sport and spot options, Worldwide, invalid choices, preservation of date/time and message, and interpreting that local time in the destination spot's timezone. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
 
 
 - `index.html`: app shell, navigation, dialogs, legal/help links and asset/version checker
