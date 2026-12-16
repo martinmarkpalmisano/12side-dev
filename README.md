@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v184 — only new comments (not likes) can reactivate older posts in the Map activity feed and indicators.
+**DEV release:** v186 — one synchronized session catalogue for regional hints, markers, Map activity, Sessions and its unread badge. Recent sessions are refreshed every 30 seconds; past sessions are fetched on demand.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -194,6 +194,11 @@ Initial schema, security and seed scripts (`01`–`03`) are available in the DEV
 
 ## Development and releases
 
+### Session synchronization regression tests
+
+Run `node --test tests/session-snapshot.test.cjs` from the repository root. The tests exercise the frontend session coordinator using mock data only; they do not connect to Supabase. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
+
+
 - `index.html`: app shell, navigation, dialogs, legal/help links and asset/version checker
 - `community.js`: application logic, mapping, Supabase queries, activity, sessions and accounts
 - `style.css`: mobile-first UI
@@ -216,7 +221,7 @@ Historical rollback references include `backup/v33` and `backup/v56` in producti
 ## Community pilot limitations and roadmap
 
 - No verified live presence, weather forecast, direct messaging, following or device push notifications.
-- Data refreshes on request and selected lifecycle events; real-time synchronization is not implemented.
+- Community posts refresh on request and selected lifecycle events. Session activity is refreshed every 30 seconds while the app is visible, and immediately after a successful session mutation. A shared session catalogue supplies every activity surface; historical sessions are fetched on demand. Real-time subscriptions are not implemented.
 - Community posts and session history are currently retrieved by the client; scalable geographic querying, server-side pagination and activity aggregation are future work.
 - Content reporting and broader moderation/abuse prevention remain priorities, alongside more complete multi-device and mobile end-to-end testing, privacy documentation review and reliable email delivery.
 - Spot information and planned activity are not safety advice. Always assess actual weather, sea conditions, local restrictions and personal ability before entering the water.
