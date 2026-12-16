@@ -18,7 +18,7 @@ function markDisplayedSessionsSeen(rows){let changed=false;for(const row of rows
 async function refreshSessionPreview(){
  if(!user||!profile||sessionPreviewPending||document.hidden)return;
  const e=epoch,t=++sessionPreviewToken,uid=user.id;sessionPreviewPending=true;
- try{const rows=[],now=Date.now(),earliest=new Date(now-48*60*60*1000).toISOString();for(let offset=0;;offset+=200){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,starts_at').gte('starts_at',earliest).order('id').range(offset,offset+199),'New sessions',8000));if(e!==epoch||t!==sessionPreviewToken||user?.id!==uid)return;rows.push(...batch);if(batch.length<200)break}sessionPreview=rows.filter(s=>sessionIsActive(s,now));sessionPreviewReady=true;const live=new Set(sessionPreview.map(s=>s.id));let changed=false;for(const id of seenSessions){if(!live.has(id)){seenSessions.delete(id);changed=true}}if(changed)saveSeenSessions();updateSessionBadge()}catch(err){if(e===epoch&&t===sessionPreviewToken)console.warn('New sessions',msg(err))}finally{if(e===epoch&&t===sessionPreviewToken)sessionPreviewPending=false}
+ try{const rows=[],now=Date.now(),earliest=new Date(now-48*60*60*1000).toISOString();for(let offset=0;;offset+=200){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at').gte('starts_at',earliest).order('id').range(offset,offset+199),'New sessions',8000));if(e!==epoch||t!==sessionPreviewToken||user?.id!==uid)return;rows.push(...batch);if(batch.length<200)break}sessionPreview=rows.filter(s=>sessionIsActive(s,now));sessionPreviewReady=true;const live=new Set(sessionPreview.map(s=>s.id));let changed=false;for(const id of seenSessions){if(!live.has(id)){seenSessions.delete(id);changed=true}}if(changed)saveSeenSessions();updateSessionBadge();updateRegionActivityHints()}catch(err){if(e===epoch&&t===sessionPreviewToken)console.warn('New sessions',msg(err))}finally{if(e===epoch&&t===sessionPreviewToken)sessionPreviewPending=false}
 }
 
 let inbox=[],inboxState='idle',inboxCount=0,inboxToken=0,inboxPending=false,inboxReturn=null,notificationPost=null,inboxMore=false,notificationSession=null,notificationSessionState='idle',notificationSessionToken=0;
@@ -100,19 +100,21 @@ function postIsRelevant(p,now=Date.now(),zone=zoneFor(spots.find(s=>s.id===p.spo
 function fallbackRegion(){return defaultRegion==='Worldwide'||spots.some(s=>s.region===defaultRegion)?defaultRegion:'Worldwide'}
 function defaultRegionOptions(){const groups=new Map();for(const spot of spots){if(!spot.region)continue;const country=spot.country||'Other';if(!groups.has(country))groups.set(country,new Set());groups.get(country).add(spot.region)}const option=name=>'<option value="'+esc(name)+'" '+(name===fallbackRegion()?'selected':'')+'>'+esc(name)+'</option>';return option('Worldwide')+[...groups].sort(([a],[b])=>a.localeCompare(b,'en')).map(([country,regions])=>'<optgroup label="'+esc(country)+'">'+[...regions].sort((a,b)=>a.localeCompare(b,'en')).map(option).join('')+'</optgroup>').join('')}
 function regionMenu(){const regions=[...new Set(spots.map(s=>s.region).filter(Boolean))];if(!regions.includes(region)&&region!=='Worldwide')region=fallbackRegion();const area=document.querySelector('#area');area.innerHTML=uiIcon('pin',15)+'<span class="area-label">'+esc(region)+'</span>'+uiIcon('chevron',13,'area-chevron');area.setAttribute('aria-label','Select region: '+region);area.title=region+' · Select region';updateRegionActivityHints()}
-// Activity across all regions, not just the currently selected region.
-function regionsWithTodayPosts(now=Date.now()){
- const active=new Set();if(activityState!=='ready')return active;
- const byId=new Map(spots.map(s=>[s.id,s]));
- for(const p of posts){if(p.spot_id===null||(filter&&String(p.sport_id)!==filter))continue;const spot=byId.get(p.spot_id);if(!spot?.region)continue;const zone=zoneFor(spot);if(postIsRelevant(p,now,zone))active.add(spot.region)}
+// Activity across all regions: the same relevance rules as the Map markers.
+function regionsWithRelevantActivity(now=Date.now()){
+ const active=new Set(),byId=new Map(spots.map(s=>[s.id,s]));
+ if(activityState==='ready')for(const p of posts){if(p.spot_id===null||(filter&&String(p.sport_id)!==filter))continue;const spot=byId.get(p.spot_id);if(spot?.region&&postIsRelevant(p,now,zoneFor(spot)))active.add(spot.region)}
+ // Session presence is independent of whether the posts have loaded.
+ const relevantSessions=sessionPreviewReady?sessionPreview:sessionsState==='ready'?sessions:[];
+ for(const session of relevantSessions){if(filter&&String(session.sport_id)!==filter)continue;const spot=byId.get(session.spot_id);if(spot?.region&&sessionIsActive(session,now))active.add(spot.region)}
  return active;
 }
 function updateRegionActivityHints(){
  const menu=document.getElementById('region-menu');if(!menu)return;
- const active=regionsWithTodayPosts();
+ const active=regionsWithRelevantActivity();
  for(const row of menu.querySelectorAll('.region-country-regions .region-option[data-region]')){
   const has=active.has(row.dataset.region);row.classList.toggle('region-has-activity',has);
-  if(has){row.setAttribute('aria-label',row.dataset.region+', '+row.querySelector('.region-count').textContent.replace(' ✓','')+', post activity today');row.title='Post activity today'}else{row.removeAttribute('aria-label');row.removeAttribute('title')}
+  if(has){row.setAttribute('aria-label',row.dataset.region+', '+row.querySelector('.region-count').textContent.replace(' ✓','')+', relevant activity');row.title='Relevant activity'}else{row.removeAttribute('aria-label');row.removeAttribute('title')}
  }
 }
 function chooseRegion(){
@@ -388,7 +390,7 @@ async function openNotification(id){const n=inbox.find(x=>x.id===id);if(!n)retur
 setInterval(()=>{if(user&&profile&&!document.hidden&&!busy){void refreshInbox(tab!=='notifications');void refreshSessionPreview()}},30000);
 async function loadSessions(){
  const e=epoch,t=++sessionsToken;if(!user)return;sessionsState='loading';if(tab==='sessions')render();else refreshMapSessionActivity();
- try{const rows=[];for(let offset=0;;offset+=100){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))') .order('starts_at',{ascending:false}).order('id').range(offset,offset+99),'Sessions'));if(e!==epoch||t!==sessionsToken)return;rows.push(...batch);if(batch.length<100)break}sessions=rows;sessionsState='ready';sessionPreview=rows.filter(s=>sessionIsActive(s));sessionPreviewReady=true;updateSessionBadge()}catch(err){if(e!==epoch||t!==sessionsToken)return;sessionsState='error';console.warn('Sessions',msg(err))}if(tab==='sessions')render();else refreshMapSessionActivity();
+ try{const rows=[];for(let offset=0;;offset+=100){const batch=checked(await bounded(()=>db.from('sessions').select('id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))') .order('starts_at',{ascending:false}).order('id').range(offset,offset+99),'Sessions'));if(e!==epoch||t!==sessionsToken)return;rows.push(...batch);if(batch.length<100)break}sessions=rows;sessionsState='ready';sessionPreview=rows.filter(s=>sessionIsActive(s));sessionPreviewReady=true;updateSessionBadge();updateRegionActivityHints()}catch(err){if(e!==epoch||t!==sessionsToken)return;sessionsState='error';console.warn('Sessions',msg(err))}if(tab==='sessions')render();else refreshMapSessionActivity();
 }
 function sessionCard(s){
  const spot=spots.find(x=>x.id===s.spot_id),sport=sports.find(x=>x.id===s.sport_id),own=s.organizer_id===user.id,members=s.members||[],joined=members.some(m=>m.user_id===user.id),name=s.organizer?.display_name||'Rider';

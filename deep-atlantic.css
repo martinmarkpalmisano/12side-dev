@@ -268,7 +268,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--da-water); }
 .region-count { color: var(--da-muted); }
 .region-selected, .region-country-regions .region-option.region-selected.region-has-activity { color: var(--da-water-dark); background: #d7eee4; border-color: #b9ddcf; }
 .region-selected .region-count { color: var(--da-water-dark); }
-.region-country-regions .region-option.region-has-activity { background: #e8f4eb; box-shadow: inset 3px 0 0 var(--da-active); }
+.region-country-regions .region-option.region-has-activity { background: #dcefe1; border-color: #9bcbb0; color: #165b48; box-shadow: inset 3px 0 0 var(--da-active); }
 .region-option.region-has-activity > span:first-child::before { background: var(--da-active); }
 .region-worldwide { border-color: var(--da-line); }
 

@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v178 — experimental **Deep Atlantic** visual theme (DEV only). The application's behaviour and Supabase schema are unchanged. The new palette and component styling live in `deep-atlantic.css`, layered on top of the original `style.css` for easy iteration.
+**DEV release:** v182 — region activity highlights now include relevant posts and active/upcoming sessions, matching the Map activity rules. Deep Atlantic visual theme retained.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -50,7 +50,7 @@ Tap a spot to filter its activity and temporarily hide other markers. The app sc
 ### Geographic discovery and sport filters
 
 - The centered header region selector shows countries in alphabetical order, collapsed by default. Expand a country to select a region; Worldwide is immediately available at the top.
-- Regions with posts published or receiving a new like or comment today matching the active sport filter receive a discreet green highlight without a post or rider count. Region rows show the number of registered spots, not popularity.
+- Regions with relevant posts (published or receiving a new like or comment today) or active and upcoming sessions matching the active sport filter receive a green highlight without a post, session or rider count. Region rows show the number of registered spots, not popularity.
 - Kitesurfing, Surfing and Wing filters apply to community discovery and posting. Spot/sport compatibility is managed in the database.
 - Optional startup geolocation selects the nearest supported region when a registered spot is within 150 km. Otherwise it falls back to the rider's saved default region (Worldwide by default). The explicit **My location** action can center the worldwide map on the device position when no registered spots are nearby. Device coordinates are not persisted in Supabase.
 - Set a private default region in You → Settings. This account-level preference follows the rider across devices; temporary changes through the header do not overwrite it.
