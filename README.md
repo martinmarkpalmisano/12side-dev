@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v186 — one synchronized session catalogue for regional hints, markers, Map activity, Sessions and its unread badge. Recent sessions are refreshed every 30 seconds; past sessions are fetched on demand.
+**DEV release:** v188 — smooth Map / Beach navigation: retain the last complete activity snapshot while refreshing in the background; reconcile activity cards and marker counts without rebuilding the map. Keep the synchronized session catalogue introduced in v186. Recent sessions refresh every 30 seconds; past sessions are fetched on demand.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -124,7 +124,7 @@ The database blocks spots within 10 m of an existing location, requires duplicat
 - On Android, open the app in Chrome and use the browser menu to add it to the home screen or install it if available.
 - **How to install 12side** is a prominent button in You, with English and Italian instructions. The same installation guide is available in the app share dialog. Instructions are on demand, not an automatic prompt.
 - **Info** in Map opens a bilingual English/Italian guide to markers, regional discovery and each section. Its language selector does not change the app's main language.
-- A version checker offers an update when a new frontend release is available; the version is shown in You. Startup loads the catalogue before all activity and signed photos finish. Bounded waits and retry controls reduce indefinite loading.
+- A version checker offers an update when a new frontend release is available; the version is shown in You. Startup loads the catalogue before all activity and signed photos finish. Subsequent refreshes keep already-loaded activity visible; photos are patched individually, and unchanged cards are not rebuilt. Bounded waits and retry controls reduce indefinite loading.
 
 ### Privacy, account deletion and support
 
@@ -196,7 +196,7 @@ Initial schema, security and seed scripts (`01`–`03`) are available in the DEV
 
 ### Session synchronization regression tests
 
-Run `node --test tests/session-snapshot.test.cjs` from the repository root. The tests exercise the frontend session coordinator using mock data only; they do not connect to Supabase. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
+Run `node --test tests/*.test.cjs` from the repository root. The tests exercise the frontend session coordinator and activity refresh using mock data only; they do not connect to Supabase. The refresh tests cover cold loads, warm delayed and failed reads, keyed card updates and photo caching. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
 
 
 - `index.html`: app shell, navigation, dialogs, legal/help links and asset/version checker
