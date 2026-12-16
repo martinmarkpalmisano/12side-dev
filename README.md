@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v188 — smooth Map / Beach navigation: retain the last complete activity snapshot while refreshing in the background; reconcile activity cards and marker counts without rebuilding the map. Keep the synchronized session catalogue introduced in v186. Recent sessions refresh every 30 seconds; past sessions are fetched on demand.
+**DEV release:** v190 — open post notifications with a targeted refresh of the post, comments and likes. Display cached content while loading, update the shared post catalogue, preserve comment drafts, and provide a retry or unavailable state without reloading the community. Retains the v188 smooth Map / Beach navigation and synchronized sessions.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -112,7 +112,7 @@ The database blocks spots within 10 m of an existing location, requires duplicat
 ### Accounts, notifications and sharing
 
 - Email/password registration, email confirmation, password recovery, Google sign-in and automatic rider profile creation are supported. Profiles show biography, posts, recorded spots and sports, without a follow relationship.
-- In-app notifications cover likes and comments on your posts and riders joining sessions you organize. Unread counts and direct navigation are supported. Join notifications are removed when the participant leaves or the session is cancelled. No device push notifications are implemented.
+- In-app notifications cover likes and comments on your posts and riders joining sessions you organize. Unread counts and direct navigation are supported. Opening a like or comment notification fetches the referenced post with its current comments and likes, updates the shared post catalogue, and shows a retry if the targeted read fails. Join notifications are removed when the participant leaves or the session is cancelled. No device push notifications are implemented.
 - Share the app from the header, or share a specific spot or session using native sharing or a copyable invitation. Production destination links use `https://12side.app/?spot=ID` and `https://12side.app/?session=UUID`. Community content requires authentication. The shared destination can be recovered within the same browser tab for up to 24 hours after sign-in; a separate confirmation-email tab may require reopening the link. Cancelled sessions display an unavailable message.
 - If an authenticated profile no longer exists or a session is unrecoverable, startup resets only the environment-specific local authentication state and returns to sign-in. Temporary startup failures provide retry and back-to-sign-in controls.
 
@@ -196,7 +196,7 @@ Initial schema, security and seed scripts (`01`–`03`) are available in the DEV
 
 ### Session synchronization regression tests
 
-Run `node --test tests/*.test.cjs` from the repository root. The tests exercise the frontend session coordinator and activity refresh using mock data only; they do not connect to Supabase. The refresh tests cover cold loads, warm delayed and failed reads, keyed card updates and photo caching. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
+Run `node --test tests/*.test.cjs` from the repository root. The tests exercise the frontend session coordinator and activity refresh using mock data only; they do not connect to Supabase. The refresh tests cover cold loads, warm delayed and failed reads, keyed card updates and photo caching. Notification tests cover cached and missing posts, deletion, retry, expired auth, out-of-order reads and synchronization with a concurrent full refresh. They verify consistent region/marker/feed/badge output, membership changes, cancellation, sport filters, local midnight, history retention, failed reads, coalesced and superseded requests, and account changes.
 
 
 - `index.html`: app shell, navigation, dialogs, legal/help links and asset/version checker
