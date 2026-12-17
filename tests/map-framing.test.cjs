@@ -2,15 +2,15 @@
 const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j)}
-const filterCode=between('const regionSpots=','const postCompatibleSpots=');
+const filterCode=between('// Geographic identity is country-scoped','const postCompatibleSpots=');
 const viewportCode=between('function fitRegionalMap(){','function showAllSpots(){');
 const catalogue=[
- {id:1,region:'Apulia',latitude:40.45,longitude:17.2},
- {id:2,region:'Apulia',latitude:41.1,longitude:16.9},
- {id:3,region:'Canary Islands',latitude:27.96,longitude:-15.58}
+ {id:1,country:'Italy',region:'Apulia',latitude:40.45,longitude:17.2},
+ {id:2,country:'Italy',region:'Apulia',latitude:41.1,longitude:16.9},
+ {id:3,country:'Spain',region:'Canary Islands',latitude:27.96,longitude:-15.58}
 ];
 const associations=[{spot_id:1,sport_id:1},{spot_id:2,sport_id:1},{spot_id:3,sport_id:2}];
-function framing({region='Apulia',filter='2',spots=catalogue,spotSports=associations,localCenter=null,selected=null,hasMap=true}={}){
+function framing({region='geo:italy:apulia',filter='2',spots=catalogue,spotSports=associations,localCenter=null,selected=null,hasMap=true}={}){
  return new Function('region','filter','spots','spotSports','localCenter','selected','hasMap',`
  const calls=[];
  const map=hasMap?{fitBounds:(bounds,options)=>calls.push({kind:'bounds',bounds,options}),setView:(center,zoom,options)=>calls.push({kind:'view',center,zoom,options})}:null;
@@ -65,10 +65,10 @@ test('the Map initializes through the viewport function, and only compatible spo
 
 
 const patchCode=between('function mapActivityTitle(){','function fitRegionalMap(){');
-function cataloguePatchHarness({view='map',selected:initialSelection=1,filter:initialFilter='1',region:initialRegion='Apulia'}={}){
+function cataloguePatchHarness({view='map',selected:initialSelection=1,filter:initialFilter='1',region:initialRegion='geo:italy:apulia'}={}){
  return new Function('view','initialSelection','initialFilter','initialRegion',`
  let tab=view,selected=initialSelection,filter=initialFilter,region=initialRegion,locationRequest=0,localCenter=[42,18];
- let spots=[{id:1,name:'Original',region:'Apulia',latitude:40,longitude:17},{id:2,name:'Removed',region:'Apulia',latitude:41,longitude:18},{id:3,name:'Different sport',region:'Apulia',latitude:43,longitude:19}];
+ let spots=[{id:1,name:'Original',country:'Italy',region:'Apulia',latitude:40,longitude:17},{id:2,name:'Removed',country:'Italy',region:'Apulia',latitude:41,longitude:18},{id:3,name:'Different sport',country:'Italy',region:'Apulia',latitude:43,longitude:19}];
  let sports=[{id:1,name:'Kite'},{id:2,name:'Wing'}],spotSports=[{spot_id:1,sport_id:1},{spot_id:2,sport_id:1},{spot_id:3,sport_id:1}];
  const feed={draft:'unsubmitted comment',editing:'edit draft'},header={innerHTML:'old choices'},title={textContent:'Activity'},sportFilters={innerHTML:'old sports'};
  const document={getElementById:id=>({'spot-list-header':header,'map-activity-title':title,'activity-sport-filters':sportFilters,'map-activity-feed':feed})[id]||null};
@@ -81,7 +81,7 @@ function cataloguePatchHarness({view='map',selected:initialSelection=1,filter:in
  const L={marker:makeMarker},markerIcon=()=>({}),esc=String,selectSpot=()=>{};
  ${filterCode}
  const spotListHeaderHTML=()=>compatibleSpots(filter).map(s=>s.name).join('|'),sportFiltersHTML=()=>sports.map(s=>s.name).join('|');
- function regionMenu(){if(region!=='Worldwide'&&!spots.some(s=>s.region===region))region='Worldwide'}
+ function regionMenu(){if(!availableRegion(region))region='Worldwide'}
  function fitRegionalMap(){calls.push('frame')}
  function updateSessionBadge(){calls.push('badge')}
  function refreshActivityView(){calls.push('reconcile')}
@@ -91,7 +91,7 @@ function cataloguePatchHarness({view='map',selected:initialSelection=1,filter:in
  return {apply:(newSpots,newSports,newLinks)=>{spots=newSpots;sports=newSports;spotSports=newLinks;patchCatalogueView()},state:()=>({region,selected,filter,localCenter,locationRequest,markerIds:[...markers.keys()],layerIds:[...markers].filter(([,m])=>layers.has(m)).map(([id])=>id),same:markers.get(1)===old.get(1),coords:markers.get(1)?.getLatLng(),tooltip:markers.get(1)?.getTooltip().getContent(),feed,header:header.innerHTML,title:title.textContent,filters:sportFilters.innerHTML,calls:[...calls]})}
  `)(view,initialSelection,initialFilter,initialRegion)
 }
-const updatedSpots=[{id:1,name:'Renamed',region:'Apulia',latitude:40.1,longitude:17.2},{id:3,name:'Different sport',region:'Apulia',latitude:43,longitude:19},{id:4,name:'New spot',region:'Apulia',latitude:42,longitude:18}];
+const updatedSpots=[{id:1,name:'Renamed',country:'Italy',region:'Apulia',latitude:40.1,longitude:17.2},{id:3,name:'Different sport',country:'Italy',region:'Apulia',latitude:43,longitude:19},{id:4,name:'New spot',country:'Italy',region:'Apulia',latitude:42,longitude:18}];
 const updatedSports=[{id:1,name:'Kitesurfing'},{id:2,name:'Wing'}];
 const updatedLinks=[{spot_id:1,sport_id:1},{spot_id:3,sport_id:2},{spot_id:4,sport_id:1}];
 test('catalogue reconciles added, moved, renamed, removed and incompatible spots without recreating map or feed',()=>{
@@ -103,11 +103,11 @@ test('catalogue reconciles added, moved, renamed, removed and incompatible spots
 });
 test('invalidated sport and selected spot fall back without changing a valid map region or viewport',()=>{
  const h=cataloguePatchHarness();h.apply(updatedSpots.filter(s=>s.id!==1),[{id:2,name:'Wing'}],updatedLinks);
- const s=h.state();assert.equal(s.filter,'');assert.equal(s.selected,null);assert.equal(s.region,'Apulia');
+ const s=h.state();assert.equal(s.filter,'');assert.equal(s.selected,null);assert.equal(s.region,'geo:italy:apulia');
  assert.deepEqual(s.markerIds,[3,4]);assert.deepEqual(s.layerIds,[3,4]);assert.equal(s.title,'Activity · Apulia');assert.ok(!s.calls.includes('frame'));
 });
 test('removed region falls back and frames the new region exactly once',()=>{
- const h=cataloguePatchHarness();const newSpot={id:5,name:'Canary',region:'Canary Islands',latitude:28,longitude:-16};
+ const h=cataloguePatchHarness();const newSpot={id:5,name:'Canary',country:'Spain',region:'Canary Islands',latitude:28,longitude:-16};
  h.apply([newSpot],updatedSports,[{spot_id:5,sport_id:1}]);
  const s=h.state();assert.equal(s.region,'Worldwide');assert.equal(s.selected,null);assert.equal(s.localCenter,null);assert.equal(s.title,'Activity · All regions');
  assert.deepEqual(s.markerIds,[5]);assert.deepEqual(s.layerIds,[5]);assert.equal(s.calls.filter(x=>x==='frame').length,1);

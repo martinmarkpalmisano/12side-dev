@@ -7,6 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'community.js'), 'utf8
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i,a);return source.slice(i,j)}
 function line(a){const s=source.split('\n').find(l=>l.startsWith(a));assert.ok(s,a);return s}
 const code = [
+ between('// Geographic identity is country-scoped','const regionSpots='),
  between('// One session catalogue.','function sessionSeenKey('),
  between('function sessionInRegion(','function markDisplayedSessionsSeen('),
  between('async function refreshActiveSessions(){','let inbox='),
@@ -22,8 +23,8 @@ function harness(initial=[]){
  let now=Date.parse('2026-12-16T12:00:00Z');
  class Clock extends Date { static now(){return now} }
  const setup=new Function('Date','initial',`
- let user={id:'qa'},profile={},epoch=1,tab='map',region='Apulia',filter='',selected=null,activityState='ready',posts=[];
- let spots=[{id:1,region:'Apulia',timezone:'Europe/Rome'},{id:2,region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1}],refreshPromise=null,postCatalogueRequest=null;
+ let user={id:'qa'},profile={},epoch=1,tab='map',region='geo:italy:apulia',filter='',selected=null,activityState='ready',posts=[];
+ let spots=[{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'},{id:2,country:'Spain',region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1}],refreshPromise=null,postCatalogueRequest=null;
  let geoSpots=[],geoSports=[],geoLog=[],geoFail=false,geoHold=false,geoRelease=null,geoPatches=0;
  const expired=()=>false;function patchCatalogueView(){geoPatches++}
  const badge={hidden:true,textContent:''},nav={querySelector:()=>({querySelector:()=>badge,classList:{toggle(){}},setAttribute(){}})};
@@ -73,7 +74,7 @@ test('sport filters, local midnight and historical transition are consistent',as
  h.setFilter('1');assert.equal(h.view().marker,0);assert.equal(h.view().region,false);
  h.setFilter('2');assert.equal(h.view().marker,1);
  h.setNow('2026-12-16T23:15:00Z');assert.equal(h.view().marker,0);assert.equal(h.view().region,false);assert.deepEqual(h.view().past,['italy']);
- h.setRegion('Canary Islands');assert.equal(h.view().region,true);assert.deepEqual(h.view().feed,['canary']);
+ h.setRegion('geo:spain:canary islands');assert.equal(h.view().region,true);assert.deepEqual(h.view().feed,['canary']);
 });
 test('refresh failure retains last complete catalogue, successful retry updates it',async()=>{
  const h=harness([mk('future',1,'2026-12-18T10:00:00Z')]);await h.load();h.setData([]);h.fail();await h.poll();assert.equal(h.view().marker,1);assert.equal(h.view().region,true);assert.deepEqual(h.states(),['ready','ready']);await h.poll();assert.equal(h.view().marker,0);
@@ -97,14 +98,14 @@ const link={spot_id:99,sport_id:1};
 const tokyoPast=mk('tokyo-past',99,'2026-12-16T14:30:00Z'),tokyoNext=mk('tokyo-next',99,'2026-12-17T01:00:00Z');
 async function waitGeo(h){for(let i=0;i<60&&!h.geoWaiting();i++)await Promise.resolve();assert.ok(h.geoWaiting())}
 test('newly registered spot is resolved before any local-day or region activity calculations; no repeat reads',async()=>{
- const h=harness();h.setRegion('Tokyo');h.setNow('2026-12-16T15:15:00Z');await h.load();
+ const h=harness();h.setRegion('geo:japan:tokyo');h.setNow('2026-12-16T15:15:00Z');await h.load();
  h.setGeo([tokyo],[link]);h.setData([tokyoPast,tokyoNext]);h.holdGeo();
  const pending=h.poll();await waitGeo(h);
  assert.deepEqual(h.rows(),[]);assert.deepEqual(h.regions(),[]);
  h.releaseGeo();await pending;
  assert.equal(h.zone(99),'Asia/Tokyo');assert.deepEqual(h.active(),['tokyo-next']);
  assert.deepEqual(h.view().feed,['tokyo-next']);assert.deepEqual(h.view().past,['tokyo-past']);
- assert.equal(h.view().badge,1);assert.deepEqual(h.regions(),['Tokyo']);
+ assert.equal(h.view().badge,1);assert.deepEqual(h.regions(),['geo:japan:tokyo']);
  assert.deepEqual(h.geo()[1].find(s=>s.spot_id===99),link);assert.equal(h.geoPatches(),1);
  await h.poll();assert.deepEqual(h.geoLog,[['spots',[99]],['spot_sports',[99]]]);
 });
@@ -121,7 +122,7 @@ test('recent and historical ranges sharing a new spot fetch its geography only o
 test('targeted spot read waits out a newer full catalogue writer and cannot be overwritten by its stale result',async()=>{
  const h=harness([tokyoNext]);h.setGeo([tokyo],[link]);h.setTab('home');h.holdGeo();const pending=h.poll();await waitGeo(h);
  const finish=h.holdFull();h.releaseGeo();await new Promise(setImmediate);assert.deepEqual(h.rows(),[]);
- finish([{id:1,region:'Apulia',timezone:'Europe/Rome'}],[{spot_id:1,sport_id:1}]);await pending;
+ finish([{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'}],[{spot_id:1,sport_id:1}]);await pending;
  assert.deepEqual(h.geo()[0].map(s=>s.id),[1,99]);assert.deepEqual(h.rows(),[tokyoNext]);
 });
 test('account change discards delayed spot data as well as the session rows',async()=>{

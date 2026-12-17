@@ -3,6 +3,7 @@ const test=require('node:test'), assert=require('node:assert/strict'), fs=requir
 const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i,a);return source.slice(i,j)}
 const code=[
+ between('// Geographic identity is country-scoped','const regionSpots='),
  between('// One session catalogue.','function sessionSeenKey('),
  between('async function refreshActiveSessions(){','let inbox='),
  between('let sharedSessionId=','function applyShareTarget('),
@@ -15,8 +16,8 @@ const row=(id,starts_at='2026-12-17T15:00:00Z',members=[])=>({id,starts_at,spot_
 const member=user_id=>({user_id});
 function harness(rows=[]){
  return new Function('Date','initial',`
- let user={id:'u'},profile={},epoch=1,tab='home',region='Apulia',selected=null,localCenter=null,notificationSessionId=null,notificationSessionState='idle',notificationSessionToken=0;
- let spots=[{id:2,region:'Canary Islands'}],spotSports=[],refreshPromise=null,postCatalogueRequest=null;
+ let user={id:'u'},profile={},epoch=1,tab='home',region='geo:italy:apulia',selected=null,localCenter=null,notificationSessionId=null,notificationSessionState='idle',notificationSessionToken=0;
+ let spots=[{id:2,country:'Spain',region:'Canary Islands'}],spotSports=[],refreshPromise=null,postCatalogueRequest=null;
  let geoSpots=[],geoSports=[];function patchCatalogueView(){}
  let data=initial,log=[],holds=new Set(),pending=new Map(),failNext=new Set(),renders=0,patches=0,content=null;
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -49,7 +50,7 @@ for(const kind of ['shared','notification']){
  test(kind+' detail loads once by ID into the canonical catalogue',async()=>{
   const h=harness([row('s')]);await h.open(kind,'s');
   assert.deepEqual(h.log,['detail']);assert.equal(h.view().row,h.rows()[0]);assert.equal(h.view().state,'ready');assert.match(h.html(),/SESSION s/);
-  if(kind==='shared')assert.equal(h.region(),'Canary Islands');
+  if(kind==='shared')assert.equal(h.region(),'geo:spain:canary islands');
  });
  test(kind+' detail follows joins, leaves and cancellation through recent snapshots',async()=>{
   const h=harness([row('s')]);await h.open(kind,'s');
@@ -110,10 +111,10 @@ test('post-mutation detail read does not coalesce with an older targeted request
 });
 
 for(const kind of ['shared','notification'])test(kind+' detail resolves missing spot, offers retry before publication on lookup failure',async()=>{
- const q={...row('newspot'),spot_id:99},spot={id:99,name:'Tokyo spot',region:'Tokyo',timezone:'Asia/Tokyo'},h=harness([q]);
+ const q={...row('newspot'),spot_id:99},spot={id:99,name:'Tokyo spot',country:'Japan',region:'Tokyo',timezone:'Asia/Tokyo'},h=harness([q]);
  h.setGeo([spot],[{spot_id:99,sport_id:1}]);h.fail('spots');await h.open(kind,q.id);
  assert.equal(h.view().state,'error');assert.equal(h.view().row,null);assert.doesNotMatch(h.html(),/SESSION newspot/);
  await h.open(kind,q.id);assert.equal(h.view().state,'ready');assert.match(h.html(),/Tokyo spot/);
  assert.equal(h.geo()[0].find(s=>s.id===99).timezone,'Asia/Tokyo');
- if(kind==='shared')assert.equal(h.region(),'Tokyo');
+ if(kind==='shared')assert.equal(h.region(),'geo:japan:tokyo');
 });

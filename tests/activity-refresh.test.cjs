@@ -3,10 +3,11 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j)}
 const refreshCode=between('// Track full catalogue writers','const filtered=');
+const regionCode=between('// Geographic identity is country-scoped','const regionSpots=');
 const cataloguePatchCode=between('function mapActivityTitle(){','function fitRegionalMap(){');
 function harness({state='ready',view='map'}={}){
  return new Function('state','view',`
- let activityState=state,activityReloadFailed=false,starting=false,tab=view,user={id:'u'},epoch=1,profile={id:'u'},spots=[{id:1}],sports=[{id:1}],spotSports=[{spot_id:1,sport_id:1}],posts=state==='ready'?[{id:'old',photo_url:null}]:[],notice='',defaultRegion='Worldwide',preferencesReady=true,pendingShare=null,region='Worldwide';
+ let activityState=state,activityReloadFailed=false,starting=false,tab=view,user={id:'u'},epoch=1,profile={id:'u'},spots=[{id:1}],sports=[{id:1}],spotSports=[{spot_id:1,sport_id:1}],posts=state==='ready'?[{id:'old',photo_url:null}]:[],notice='',defaultRegion='Worldwide',preferencesReady=true,qualifiedPreferenceReady=false,regionPreferenceNeedsChoice=false,pendingShare=null,region='Worldwide';
  let raw=[{id:'new',photo_url:null}],release,fail=false,hold=true,renderCount=0,updates=[],signs=0;
  const status={innerHTML:''},feed={draft:'unsubmitted comment',editing:'draft edit',opened:true},document={getElementById:id=>id==='community-activity-status'?status:id===(tab==='map'?'map-activity-feed':'beach-feed')?feed:null};
  let photoNode=null;const CSS={escape:String};document.createElement=()=>({className:'',src:'',alt:'',loading:'',getAttribute(name){return this[name]}});
@@ -22,6 +23,7 @@ function harness({state='ready',view='map'}={}){
  function refreshBeachActivity(){updates.push(snapshot())}
  function updateRegionActivityHints(){}
  function loadSessions(){}function refreshActiveSessions(){}
+ ${regionCode}
  ${refreshCode}
  ${cataloguePatchCode}
  return {refresh,refreshPostCatalogue,snapshot,feed,patches:()=>patches,setCatalogue:next=>{tables.spots=next},updates,renderCount:()=>renderCount,ready:()=>!!release,release:()=>{hold=false;release()},fail:()=>{fail=true;hold=false},recover:()=>{fail=false;hold=false},setRaw:v=>raw=v,signs:()=>signs,photo:p=>refreshPostPhoto(p,()=>true,epoch),rows:()=>posts,setPhotoNode:node=>photoNode=node};

@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v200 — warm geographic catalogue changes reconcile existing map markers, region/sport controls and activity cards in place. Keep valid selections, the map viewport, open comments and draft edits; gracefully fall back if a selection disappears. Includes v198 targeted session spot resolution and prior fixes.
+**DEV release:** v202 — country-scoped geographic region identity across Map, Beach, sessions, region filters and both composers. Known aliases are normalized, geocoding still uses the rider-selected coordinates, and qualified region preferences are backwards-compatible. Apply migration 16 to enable fully qualified preference persistence and server-derived region keys.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -193,6 +193,13 @@ Tracked SQL files are applied manually in the correct environment's SQL Editor; 
 | `15_session_registration_until_end_of_day.sql` | Registration until the spot's local end of day |
 
 Initial schema, security and seed scripts (`01`–`03`) are available in the DEV repository. Migration testing should use isolated accounts, including accounts with photos, sessions and comments. In particular, verify the self-deletion operation against disposable accounts and ensure an unaffected second account and previously issued tokens behave correctly.
+
+### Geographic identity migration (DEV 202 / future production promotion)
+
+- Geoapify reverse geocoding still derives country, region and timezone from the selected map point; coordinates are unchanged. Country-scoped, canonical label keys are used because administrative codes may be missing, and legacy spots do not store provider codes. Known previously normalized aliases (Apulia/Puglia, Canary Islands/Gran Canaria) share a key. Other differently named aliases, or duplicate admin names within one country, require future curated reconciliation.
+- Apply [`supabase/16_region_identity.sql`](supabase/16_region_identity.sql) in the **DEV Supabase project first**, then test selecting regions and saving the default region with two same-named regions in different countries. The migration adds a generated spot key and a private qualified preference column. It does not change spot IDs, coordinates, posts or sessions.
+- Until migration 16 is installed, the frontend computes compatible keys locally, reads legacy preferences, and only saves a bare legacy name when it uniquely identifies a region. A legacy ambiguous or missing preference uses Worldwide until the rider chooses again.
+- Do not promote the schema change to PROD until validated in DEV; apply to PROD before enabling qualified preference persistence there.
 
 ## Development and releases
 
