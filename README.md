@@ -10,7 +10,9 @@ DEV uses its own Supabase project, browser authentication storage, redirect URL,
 
 ## Product vision
 
-**Find your spot. Find your crew.**
+**Informational relevance takes precedence over popularity.**
+
+What matters is how useful information is to riders in a particular place and time, not how popular its author is.
 
 12side is a map-first social platform for kitesurfing, surfing and wing sports. It helps riders discover relevant activity at local spots, share conditions and meet other riders without first building a network of followers.
 
