@@ -2,25 +2,29 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j)}
-const refreshCode=between('// Refresh data without blanking','const filtered=');
+const refreshCode=between('// Track full catalogue writers','const filtered=');
+const cataloguePatchCode=between('function mapActivityTitle(){','function fitRegionalMap(){');
 function harness({state='ready',view='map'}={}){
  return new Function('state','view',`
  let activityState=state,activityReloadFailed=false,starting=false,tab=view,user={id:'u'},epoch=1,profile={id:'u'},spots=[{id:1}],sports=[{id:1}],spotSports=[{spot_id:1,sport_id:1}],posts=state==='ready'?[{id:'old',photo_url:null}]:[],notice='',defaultRegion='Worldwide',preferencesReady=true,pendingShare=null,region='Worldwide';
  let raw=[{id:'new',photo_url:null}],release,fail=false,hold=true,renderCount=0,updates=[],signs=0;
- const status={innerHTML:''},feed={},document={getElementById:id=>id==='community-activity-status'?status:id===(tab==='map'?'map-activity-feed':'beach-feed')?feed:null};
+ const status={innerHTML:''},feed={draft:'unsubmitted comment',editing:'draft edit',opened:true},document={getElementById:id=>id==='community-activity-status'?status:id===(tab==='map'?'map-activity-feed':'beach-feed')?feed:null};
  let photoNode=null;const CSS={escape:String};document.createElement=()=>({className:'',src:'',alt:'',loading:'',getAttribute(name){return this[name]}});
  const main={querySelector:s=>s.startsWith('[data-post-photo=')?photoNode:null,insertAdjacentHTML(){}},console={warn(){}},diagnostic=()=>{},msg=e=>e.message,expired=()=>false,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>Promise.resolve().then(task);
  const tables={profiles:profile,spots,sports,spot_sports:spotSports,rider_preferences:{default_region:'Worldwide'}};
  const db={from:table=>{const q={select:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:tables[table]}),order:()=>Promise.resolve({data:tables[table]}),then:resolve=>resolve({data:tables[table]})};return q},storage:{from:()=>({createSignedUrl:async url=>{signs++;return {data:{signedUrl:'signed:'+url}}}})}};
  function fetchAllPosts(){if(fail)return Promise.reject(Error('offline'));if(hold)return new Promise(resolve=>{release=()=>resolve(raw)});return Promise.resolve(raw)}
  const snapshot=()=>({state:activityState,ids:posts.map(p=>p.id),status:status.innerHTML});
- function render(){renderCount++}
+ function render(){renderCount++;feed.draft='';feed.editing='';feed.opened=false}
+ let map=null,selected=null,filter='',locationRequest=0,localCenter=null,patches=0,refreshPromise=null;
+ const compatibleSpots=()=>spots;function regionMenu(){patches++}function updateSessionBadge(){}
  function refreshMapSessionActivity(){updates.push(snapshot())}
  function refreshBeachActivity(){updates.push(snapshot())}
  function updateRegionActivityHints(){}
  function loadSessions(){}function refreshActiveSessions(){}
  ${refreshCode}
- return {refresh,snapshot,updates,renderCount:()=>renderCount,ready:()=>!!release,release:()=>{hold=false;release()},fail:()=>{fail=true;hold=false},recover:()=>{fail=false;hold=false},setRaw:v=>raw=v,signs:()=>signs,photo:p=>refreshPostPhoto(p,()=>true,epoch),rows:()=>posts,setPhotoNode:node=>photoNode=node};
+ ${cataloguePatchCode}
+ return {refresh,refreshPostCatalogue,snapshot,feed,patches:()=>patches,setCatalogue:next=>{tables.spots=next},updates,renderCount:()=>renderCount,ready:()=>!!release,release:()=>{hold=false;release()},fail:()=>{fail=true;hold=false},recover:()=>{fail=false;hold=false},setRaw:v=>raw=v,signs:()=>signs,photo:p=>refreshPostPhoto(p,()=>true,epoch),rows:()=>posts,setPhotoNode:node=>photoNode=node};
  `)(state,view)
 }
 async function waitRead(h){for(let i=0;i<30&&!h.ready();i++)await Promise.resolve();assert.ok(h.ready())}
@@ -62,4 +66,35 @@ test('relevant post moves between previous and current without recreating its no
  const h=reconciliationHarness(),cur=h.container(),prev=h.container(),p=entry('1'),s=entry('2','session');h.reconcileActivityGroups([[cur,[s]],[prev,[p]]]);const node=prev.children[0],session=cur.children[0];
  h.reconcileActivityGroups([[cur,[p,s]],[prev,[]]]);assert.deepEqual(cur.children,[node,session]);assert.equal(prev.children.length,0);assert.equal(node.writes,0);
  h.reconcileActivityGroups([[cur,[p]],[prev,[]]]);assert.deepEqual(cur.children,[node]);
+});
+
+for(const view of ['map','home'])test(view+' warm geographical change patches in place without clearing comment drafts or edit state',async()=>{
+ const h=harness({view});h.setCatalogue([{id:1},{id:2}]);const before=h.feed,pending=h.refresh();await waitRead(h);
+ assert.equal(h.renderCount(),0);assert.equal(h.patches(),1);assert.equal(h.feed,before);
+ assert.deepEqual(h.feed,{draft:'unsubmitted comment',editing:'draft edit',opened:true});assert.deepEqual(h.snapshot().ids,['old']);
+ h.release();await pending;assert.equal(h.renderCount(),0);assert.deepEqual(h.snapshot().ids,['new']);assert.deepEqual(h.feed,{draft:'unsubmitted comment',editing:'draft edit',opened:true});
+});
+
+test('catalogue-only reads before opening a planner also patch a warm view in place',async()=>{
+ const h=harness();h.setCatalogue([{id:1},{id:88}]);assert.equal(await h.refreshPostCatalogue(),true);
+ assert.equal(h.renderCount(),0);assert.equal(h.patches(),1);assert.deepEqual(h.feed,{draft:'unsubmitted comment',editing:'draft edit',opened:true});
+});
+test('a renamed spot updates a card while preserving open comments, typed comment and edited comment with cursor',()=>{
+ const code=between('function updateActivityCard(','function reconcileActivityGroups(');
+ const state=new Function(`
+ const document={activeElement:null};const card=p=>p.name;
+ function createComment(open=false, draftValue='', editValue='', editing=false){
+  const draft={value:draftValue},display={hidden:editing};
+  const form={dataset:{commentEdit:'c'},hidden:!editing,elements:{comment:null},closest:()=>({querySelector:()=>display})};
+  const edit={value:editValue,selectionStart:2,selectionEnd:5,closest:()=>form,focus(){document.activeElement=this},setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b}};form.elements.comment=edit;
+  return {hidden:!open,draft,form,display,querySelector:()=>draft,querySelectorAll:selector=>selector.includes(':not')&&!editing?[]:[form]};
+ }
+ let comments=createComment(true,'draft comment','draft edit',true),html='Original';
+ document.activeElement=comments.form.elements.comment;
+ const node={querySelector:()=>comments,get innerHTML(){return html},set innerHTML(value){html=value;comments=createComment()}};
+ ${code}
+ updateActivityCard(node,{kind:'post',item:{name:'Renamed spot'}},'new signature');
+ return {html,opened:!comments.hidden,draft:comments.draft.value,editing:!comments.form.hidden,edit:comments.form.elements.comment.value,display:comments.display.hidden,focused:document.activeElement===comments.form.elements.comment,cursor:[document.activeElement.selectionStart,document.activeElement.selectionEnd]};
+ `)();
+ assert.deepEqual(state,{html:'Renamed spot',opened:true,draft:'draft comment',editing:true,edit:'draft edit',display:true,focused:true,cursor:[2,5]});
 });

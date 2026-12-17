@@ -25,7 +25,7 @@ function harness(initial=[]){
  let user={id:'qa'},profile={},epoch=1,tab='map',region='Apulia',filter='',selected=null,activityState='ready',posts=[];
  let spots=[{id:1,region:'Apulia',timezone:'Europe/Rome'},{id:2,region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1}],refreshPromise=null,postCatalogueRequest=null;
  let geoSpots=[],geoSports=[],geoLog=[],geoFail=false,geoHold=false,geoRelease=null,geoPatches=0;
- const expired=()=>false;function patchNewSessionSpots(){geoPatches++}
+ const expired=()=>false;function patchCatalogueView(){geoPatches++}
  const badge={hidden:true,textContent:''},nav={querySelector:()=>({querySelector:()=>badge,classList:{toggle(){}},setAttribute(){}})};
  const document={hidden:false},msg=e=>e.message,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>task();
  const console={warn(){}};

@@ -17,7 +17,7 @@ function harness(rows=[]){
  return new Function('Date','initial',`
  let user={id:'u'},profile={},epoch=1,tab='home',region='Apulia',selected=null,localCenter=null,notificationSessionId=null,notificationSessionState='idle',notificationSessionToken=0;
  let spots=[{id:2,region:'Canary Islands'}],spotSports=[],refreshPromise=null,postCatalogueRequest=null;
- let geoSpots=[],geoSports=[];function patchNewSessionSpots(){}
+ let geoSpots=[],geoSports=[];function patchCatalogueView(){}
  let data=initial,log=[],holds=new Set(),pending=new Map(),failNext=new Set(),renders=0,patches=0,content=null;
  const clone=x=>JSON.parse(JSON.stringify(x));
  function answer(kind,payload){

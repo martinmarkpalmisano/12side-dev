@@ -161,7 +161,10 @@ async function refreshPostCatalogue(){
   let data;
   try{data=await read()}catch(err){if(!expired(err))throw err;if(!await ensureSession(true))return false;data=await read()}
   if(e!==epoch||user?.id!==uid)return false;
-  [spots,sports,spotSports]=data;return true;
+  const changed=catalogueSignature(spots,sports,spotSports)!==catalogueSignature(...data);
+  [spots,sports,spotSports]=data;
+  if(changed)patchCatalogueView();
+  return true;
  })();
  try{return await request.promise}finally{if(postCatalogueRequest===request)postCatalogueRequest=null}
 }
@@ -207,8 +210,9 @@ async function refresh(){
  if(pref.ok){defaultRegion=pref.data?.default_region||'Worldwide';preferencesReady=true}else{console.warn('Default region',msg(pref.error))}if(starting)region=fallbackRegion();const openedShare=starting&&pendingShare?applyShareTarget():false;
  const hadActivity=activityState==='ready';
  if(!hadActivity)activityState='loading';
- // Only build the view on initial entry or a genuine change to the spot/sport catalogue.
- if(starting||catalogueChanged&&['map','home'].includes(tab))render();
+ // On warm screens, reconcile the geographic controls and existing activity nodes in place.
+ if(starting)render();
+ else if(catalogueChanged&&['map','home'].includes(tab))patchCatalogueView();
  else if(!hadActivity)refreshActivityView();
  if(tab==='map')void loadSessions();else void refreshActiveSessions();
  if(starting){if(!openedShare)locateUser();void refreshInbox(true)}
@@ -226,7 +230,8 @@ async function refresh(){
  void Promise.allSettled(posts.map(p=>refreshPostPhoto(p,valid,e)));
 }
 const filtered=(includeWorldwide=false)=>{const ids=new Set(regionSpots().map(s=>s.id));return posts.filter(p=>(ids.has(p.spot_id)||(includeWorldwide&&region==='Worldwide'&&p.spot_id===null))&&(!filter||String(p.sport_id)===filter))};
-function filters(){return '<div class="filters">'+[{id:'',name:'All sports'},...sports].map(s=>'<button class="chip '+(filter===String(s.id)?'active':'')+'" data-filter="'+esc(s.id)+'">'+esc(s.name)+'</button>').join('')+'</div>'}
+function sportFiltersHTML(){return [{id:'',name:'All sports'},...sports].map(s=>'<button class="chip '+(filter===String(s.id)?'active':'')+'" data-filter="'+esc(s.id)+'">'+esc(s.name)+'</button>').join('')}
+function filters(){return '<div id="activity-sport-filters" class="filters">'+sportFiltersHTML()+'</div>'}
 // Compare calendar dates in the spot's time zone, including daylight-saving transitions.
 function localDayNumber(value,zone){dayKey(value,zone);const parts=dayFormats.get(zone).formatToParts(new Date(value)),get=type=>Number(parts.find(p=>p.type===type)?.value);return Date.UTC(get('year'),get('month')-1,get('day'))/86400000}
 function postTimestamp(value,zone,now=Date.now()){const date=new Date(value);if(localDayNumber(now,zone)-localDayNumber(date,zone)===1)return 'Yesterday, '+date.toLocaleString(undefined,{timeZone:zone,timeStyle:'short'});return date.toLocaleString(undefined,{timeZone:zone,dateStyle:'medium',timeStyle:'short'})}
@@ -305,27 +310,64 @@ function spotListHeaderHTML(){
 }
 function spotList(){
  const el=document.querySelector('#spot-list');if(!el)return;
- const title=selected===null?'Activity · '+esc(region==='Worldwide'?'All regions':region):'Activity',entries=mapActivityEntries();
- el.innerHTML='<div id="spot-list-header">'+spotListHeaderHTML()+'</div>'+'<h2>'+title+'</h2><div id="map-activity-status">'+mapActivityStatus(entries.current)+'</div><div id="map-activity-feed">'+entries.current.map(mapActivityItemHTML).join('')+'</div><h2>Previous activity</h2><div id="map-previous-status">'+mapPreviousStatus(entries.previous)+'</div><div id="map-previous-feed">'+entries.previous.map(mapActivityItemHTML).join('')+'</div>';
+ const title=mapActivityTitle(),entries=mapActivityEntries();
+ el.innerHTML='<div id="spot-list-header">'+spotListHeaderHTML()+'</div>'+'<h2 id="map-activity-title">'+esc(title)+'</h2><div id="map-activity-status">'+mapActivityStatus(entries.current)+'</div><div id="map-activity-feed">'+entries.current.map(mapActivityItemHTML).join('')+'</div><h2>Previous activity</h2><div id="map-previous-status">'+mapPreviousStatus(entries.previous)+'</div><div id="map-previous-feed">'+entries.previous.map(mapActivityItemHTML).join('')+'</div>';
  primeActivityNodes(document.getElementById('map-activity-feed'),entries.current);primeActivityNodes(document.getElementById('map-previous-feed'),entries.previous);
 }
-function patchNewSessionSpots(){
+function mapActivityTitle(){return selected===null?'Activity · '+(region==='Worldwide'?'All regions':region):'Activity'}
+function patchOpenRegionMenu(){
  const openMenu=document.getElementById('region-menu');
- if(openMenu){
-  const expanded=openMenu.querySelector('details[open] .region-country-name')?.textContent,scroll=openMenu.scrollTop;
-  openMenu.remove();chooseRegion();
-  const next=document.getElementById('region-menu');
-  if(next){for(const group of next.querySelectorAll('details'))group.open=group.querySelector('.region-country-name')?.textContent===expanded;next.scrollTop=scroll}
+ if(!openMenu)return;
+ const expanded=openMenu.querySelector('details[open] .region-country-name')?.textContent,scroll=openMenu.scrollTop;
+ openMenu.remove();chooseRegion();
+ const next=document.getElementById('region-menu');
+ if(next){for(const group of next.querySelectorAll('details'))group.open=group.querySelector('.region-country-name')?.textContent===expanded;next.scrollTop=scroll}
+}
+function reconcileCatalogueMarkers(){
+ if(!map)return;
+ const wanted=new Map(compatibleSpots(filter).map(s=>[s.id,s]));
+ // Remove only markers that are no longer in the selected region/sport.
+ for(const [id,marker] of markers)if(!wanted.has(id)){
+  if(map.hasLayer(marker))map.removeLayer(marker);
+  markers.delete(id);
  }
+ // Reuse markers, including their event handlers, and update moved/renamed spots in place.
+ for(const [id,spot] of wanted){
+  const existing=markers.get(id),coords=[Number(spot.latitude),Number(spot.longitude)],tooltip=esc(spot.name);
+  if(existing){
+   const previous=existing.getLatLng();
+   if(previous.lat!==coords[0]||previous.lng!==coords[1])existing.setLatLng(coords);
+   if(existing.getTooltip()?.getContent()!==tooltip)existing.setTooltipContent(tooltip);
+  }else{
+   const marker=L.marker(coords,{icon:markerIcon(id)}).bindTooltip(tooltip).on('click',()=>selectSpot(id,true));
+   markers.set(id,marker);
+  }
+ }
+ syncMarkerVisibility();
+}
+function patchCatalogueView(){
+ if(tab!=='map'&&tab!=='home'){patchOpenRegionMenu();return}
+ const previousRegion=region,previousSelection=selected;
+ // Preserve a valid selection; only fall back when its region, sport or spot disappeared.
+ if(filter&&!sports.some(s=>String(s.id)===filter))filter='';
+ regionMenu();
+ if(region!==previousRegion){locationRequest++;localCenter=null;selected=null}
+ if(selected!==null&&!compatibleSpots(filter).some(s=>s.id===selected))selected=null;
+ if(previousSelection!==selected&&region===previousRegion)locationRequest++;
+ patchOpenRegionMenu();
+ const sportFilters=document.getElementById('activity-sport-filters');
+ if(sportFilters){const html=sportFiltersHTML();if(sportFilters.innerHTML!==html)sportFilters.innerHTML=html}
  if(tab==='map'){
-  if(map){for(const spot of compatibleSpots(filter)){
-   if(markers.has(spot.id))continue;
-   const marker=L.marker([spot.latitude,spot.longitude],{icon:markerIcon(spot.id)}).bindTooltip(esc(spot.name)).on('click',()=>selectSpot(spot.id,true));
-   markers.set(spot.id,marker);
-  }syncMarkerVisibility()}
-  const header=document.getElementById('spot-list-header');
+  reconcileCatalogueMarkers();
+  const header=document.getElementById('spot-list-header'),title=document.getElementById('map-activity-title');
   if(header){const html=spotListHeaderHTML();if(header.innerHTML!==html)header.innerHTML=html}
- }else if(tab==='home')refreshBeachActivity();
+  if(title&&title.textContent!==mapActivityTitle())title.textContent=mapActivityTitle();
+  // Only an invalidated region changes the viewport. Ordinary updates never pan/zoom.
+  if(region!==previousRegion)fitRegionalMap();
+ }
+ updateSessionBadge();
+ // Keyed activity reconciliation keeps all still-visible posts, drafts and edit forms.
+ refreshActivityView();
 }
 function syncMarkerVisibility(){if(!map)return;markers.forEach((marker,id)=>{const visible=selected===null||selected===id;if(visible&&!map.hasLayer(marker))marker.addTo(map);else if(!visible&&map.hasLayer(marker))map.removeLayer(marker);if(visible)marker.setZIndexOffset(selected===id?1000:0)})}
 function fitRegionalMap(){
@@ -598,7 +640,7 @@ async function resolveSessionSpots(rows,valid){
     // Never replace a spot or its associations already acquired by another catalogue writer.
     spots=[...spots,...remaining.map(id=>byId.get(id))].sort((a,b)=>a.id-b.id);
     spotSports=[...spotSports.filter(s=>!added.has(s.spot_id)),...associations.filter(s=>added.has(s.spot_id))];
-    patchNewSessionSpots();
+    patchCatalogueView();
    }
    return true;
   });
