@@ -62,3 +62,22 @@ test('the Map initializes through the viewport function, and only compatible spo
  assert.match(mapRender,/map=L\.map\('map'\);fitRegionalMap\(\)/);
  assert.match(mapRender,/compatibleSpots\(filter\)\.forEach/);
 });
+
+test('new compatible spot adds a marker in place, preserving selection, viewport and existing activity nodes',()=>{
+ const code=between('function patchNewSessionSpots(){','function fitRegionalMap(){');
+ const app=new Function(`
+ let tab='map',selected=1,filter='',region='Apulia';const old={},feed={draft:'unsubmitted comment'},header={innerHTML:'old choices'};
+ const markers=new Map([[1,old]]),layers=new Set([old]),spots=[{id:1,name:'Original'},{id:2,name:'New spot',latitude:42,longitude:18}];
+ const document={getElementById:id=>id==='spot-list-header'?header:id==='map-activity-feed'?feed:null};
+ const map={hasLayer:m=>layers.has(m),removeLayer:m=>layers.delete(m)};
+ old.setZIndexOffset=()=>{};
+ const L={marker:(coords)=>({coords,bindTooltip(){return this},on(){return this},addTo(){layers.add(this);return this},setZIndexOffset(){}})};
+ const compatibleSpots=()=>spots,markerIcon=()=>({}),esc=String,selectSpot=()=>{},spotListHeaderHTML=()=>spots.map(s=>s.name).join('|');
+ ${code}
+ patchNewSessionSpots();const newMarker=markers.get(2);
+ if(markers.get(1)!==old||layers.has(newMarker))throw Error('selection was lost');
+ selected=null;syncMarkerVisibility();
+ return {newMarker,layers:layers.size,draft:feed.draft,header:header.innerHTML};
+ `)();
+ assert.deepEqual(app.newMarker.coords,[42,18]);assert.equal(app.layers,2);assert.equal(app.draft,'unsubmitted comment');assert.equal(app.header,'Original|New spot');
+});

@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release:** v196 — shared and notified sessions use the same live session catalogue as Map and Sessions; participant changes and cancellation stay synchronized, with targeted reads for older sessions and retry on read failures. Includes the v194 regional map framing fix and prior session planner, notification and activity improvements.
+**DEV release:** v198 — resolve newly registered spots and their sport associations before publishing session snapshots or shared/notified session details. Update map and region choices in place; retain existing catalogue on failed reads and retry. Includes v196 canonical session details and prior fixes.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -221,7 +221,7 @@ Historical rollback references include `backup/v33` and `backup/v56` in producti
 ## Community pilot limitations and roadmap
 
 - No verified live presence, weather forecast, direct messaging, following or device push notifications.
-- Community posts refresh on request and selected lifecycle events. Session activity is refreshed every 30 seconds while the app is visible, and immediately after a successful session mutation. A shared session catalogue supplies every activity surface; historical sessions are fetched on demand. Real-time subscriptions are not implemented.
+- Community posts refresh on request and selected lifecycle events. Session activity is refreshed every 30 seconds while the app is visible, and immediately after a successful session mutation. A shared session catalogue supplies every activity surface; unknown referenced spot IDs and sport associations are resolved before publishing session rows, without recreating the map; historical sessions are fetched on demand. Real-time subscriptions are not implemented.
 - Community posts and session history are currently retrieved by the client; scalable geographic querying, server-side pagination and activity aggregation are future work.
 - Content reporting and broader moderation/abuse prevention remain priorities, alongside more complete multi-device and mobile end-to-end testing, privacy documentation review and reliable email delivery.
 - Spot information and planned activity are not safety advice. Always assess actual weather, sea conditions, local restrictions and personal ability before entering the water.

@@ -23,13 +23,15 @@ function harness(initial=[]){
  class Clock extends Date { static now(){return now} }
  const setup=new Function('Date','initial',`
  let user={id:'qa'},profile={},epoch=1,tab='map',region='Apulia',filter='',selected=null,activityState='ready',posts=[];
- const spots=[{id:1,region:'Apulia',timezone:'Europe/Rome'},{id:2,region:'Canary Islands',timezone:'Atlantic/Canary'}];
+ let spots=[{id:1,region:'Apulia',timezone:'Europe/Rome'},{id:2,region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1}],refreshPromise=null,postCatalogueRequest=null;
+ let geoSpots=[],geoSports=[],geoLog=[],geoFail=false,geoHold=false,geoRelease=null,geoPatches=0;
+ const expired=()=>false;function patchNewSessionSpots(){geoPatches++}
  const badge={hidden:true,textContent:''},nav={querySelector:()=>({querySelector:()=>badge,classList:{toggle(){}},setAttribute(){}})};
  const document={hidden:false},msg=e=>e.message,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>task();
  const console={warn(){}};
  let data=initial,hold=false,release=null,fail=false,log=[],updates=[],saved=0;
  const clone=x=>JSON.parse(JSON.stringify(x));
- const db={from:()=>({select:()=>{let op,cut;const q={gte:(k,v)=>{op='recent';cut=v;return q},lt:(k,v)=>{op='history';cut=v;return q},order:()=>q,range:(a,b)=>{
+ const db={from:table=>({select:()=>{if(table!=='sessions')return {in:(key,ids)=>{geoLog.push([table,ids]);const rows=clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key])));if(geoFail&&table==='spots'){geoFail=false;return Promise.resolve({error:Error('geo unavailable')})}if(geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>{geoRelease=()=>resolve({data:rows})})}return Promise.resolve({data:rows})}};let op,cut;const q={gte:(k,v)=>{op='recent';cut=v;return q},lt:(k,v)=>{op='history';cut=v;return q},order:()=>q,range:(a,b)=>{
    log.push(op);
    const rows=clone(data.filter(s=>op==='recent'?Date.parse(s.starts_at)>=Date.parse(cut):Date.parse(s.starts_at)<Date.parse(cut)).slice(a,b+1));
    if(op==='recent'&&fail){fail=false;return Promise.resolve({error:Error('simulated read failure')})}
@@ -42,7 +44,7 @@ function harness(initial=[]){
  function renderSessions(){updates.push(view())}
  ${code}
  function view(){return {region:regionsWithRelevantActivity().has(region),marker:activityCount(1),feed:mapActivityEntries().current.map(e=>e.item.id),badge:badge.hidden?0:Number(badge.textContent),past:mapActivityEntries().previous.map(e=>e.item.id),members:activeSessions().flatMap(s=>s.members||[]).map(m=>m.user_id)}}
- return {load:loadSessions,poll:refreshActiveSessions,view,updates,log,rows:()=>sessions,states:()=>[sessionsState,sessionHistoryState],setData:rows=>{data=rows},setFilter:x=>{filter=x},setRegion:x=>{region=x},hold:()=>{hold=true},release:()=>{if(!release)throw Error('No delayed request');release();release=null},fail:()=>{fail=true},setTab:x=>{tab=x},invalidate:()=>{epoch++;sessionsToken++;sessionRequest=null;sessions=[];sessionsState='idle';sessionHistoryState='idle';user={id:'other-user'}},markSeen:id=>{seenSessions.add(id);updateSessionBadge()},refreshBadge:updateSessionBadge};
+ return {geoLog,geoPatches:()=>geoPatches,geo:()=>[spots,spotSports],setGeo:(sp,ss)=>{geoSpots=sp;geoSports=ss},failGeo:()=>geoFail=true,holdGeo:()=>geoHold=true,geoWaiting:()=>!!geoRelease,releaseGeo:()=>{const r=geoRelease;geoRelease=null;r()},holdFull:()=>{let resolve;refreshPromise=new Promise(r=>resolve=r);return (sp,ss)=>{if(sp){spots=sp;spotSports=ss}refreshPromise=null;resolve()}},resolve:rows=>resolveSessionSpots(rows,()=>true),active:()=>activeSessions().map(s=>s.id),zone:id=>zoneFor(spots.find(s=>s.id===id)),regions:()=>[...regionsWithRelevantActivity()],load:loadSessions,poll:refreshActiveSessions,view,updates,log,rows:()=>sessions,states:()=>[sessionsState,sessionHistoryState],setData:rows=>{data=rows},setFilter:x=>{filter=x},setRegion:x=>{region=x},hold:()=>{hold=true},release:()=>{if(!release)throw Error('No delayed request');release();release=null},fail:()=>{fail=true},setTab:x=>{tab=x},invalidate:()=>{epoch++;sessionsToken++;sessionRequest=null;sessionSpotRequest=null;spots=[];spotSports=[];sessions=[];sessionsState='idle';sessionHistoryState='idle';user={id:'other-user'}},markSeen:id=>{seenSessions.add(id);updateSessionBadge()},refreshBadge:updateSessionBadge};
  `);
  const app=setup(Clock,initial);app.setNow=v=>{now=Date.parse(v);app.refreshBadge()};return app;
 }
@@ -88,4 +90,41 @@ test('concurrent compatible polls share one read, and requesting history upgrade
  h.setTab('home');h.hold();const first=h.poll(),second=h.poll();assert.deepEqual(h.log,['recent']);
  h.setTab('map');await h.load();assert.ok(h.log.includes('history'));assert.deepEqual(h.view().past,['old']);
  h.release();await Promise.all([first,second]);assert.equal(h.view().marker,1);assert.deepEqual(h.view().past,['old']);
+});
+
+const tokyo={id:99,region:'Tokyo',country:'Japan',timezone:'Asia/Tokyo',name:'Tokyo spot'};
+const link={spot_id:99,sport_id:1};
+const tokyoPast=mk('tokyo-past',99,'2026-12-16T14:30:00Z'),tokyoNext=mk('tokyo-next',99,'2026-12-17T01:00:00Z');
+async function waitGeo(h){for(let i=0;i<60&&!h.geoWaiting();i++)await Promise.resolve();assert.ok(h.geoWaiting())}
+test('newly registered spot is resolved before any local-day or region activity calculations; no repeat reads',async()=>{
+ const h=harness();h.setRegion('Tokyo');h.setNow('2026-12-16T15:15:00Z');await h.load();
+ h.setGeo([tokyo],[link]);h.setData([tokyoPast,tokyoNext]);h.holdGeo();
+ const pending=h.poll();await waitGeo(h);
+ assert.deepEqual(h.rows(),[]);assert.deepEqual(h.regions(),[]);
+ h.releaseGeo();await pending;
+ assert.equal(h.zone(99),'Asia/Tokyo');assert.deepEqual(h.active(),['tokyo-next']);
+ assert.deepEqual(h.view().feed,['tokyo-next']);assert.deepEqual(h.view().past,['tokyo-past']);
+ assert.equal(h.view().badge,1);assert.deepEqual(h.regions(),['Tokyo']);
+ assert.deepEqual(h.geo()[1].find(s=>s.spot_id===99),link);assert.equal(h.geoPatches(),1);
+ await h.poll();assert.deepEqual(h.geoLog,[['spots',[99]],['spot_sports',[99]]]);
+});
+test('failed or missing spot lookup never publishes an unresolved session and retries successfully',async()=>{
+ const old=mk('old-known',1,'2026-12-17T10:00:00Z'),h=harness([old]);await h.load();h.setData([tokyoNext]);
+ h.setGeo([tokyo],[link]);h.failGeo();await h.poll();assert.deepEqual(h.rows(),[old]);assert.equal(h.geoPatches(),0);
+ h.setGeo([],[]);await h.poll();assert.deepEqual(h.rows(),[old]);
+ h.setGeo([tokyo],[link]);await h.poll();assert.deepEqual(h.rows(),[tokyoNext]);assert.equal(h.geoPatches(),1);
+});
+test('recent and historical ranges sharing a new spot fetch its geography only once',async()=>{
+ const old=mk('history',99,'2026-11-10T10:00:00Z'),h=harness([old,tokyoNext]);h.setGeo([tokyo],[link]);await h.load();
+ assert.deepEqual(h.rows().map(s=>s.id),['history','tokyo-next']);assert.deepEqual(h.geoLog,[['spots',[99]],['spot_sports',[99]]]);
+});
+test('targeted spot read waits out a newer full catalogue writer and cannot be overwritten by its stale result',async()=>{
+ const h=harness([tokyoNext]);h.setGeo([tokyo],[link]);h.setTab('home');h.holdGeo();const pending=h.poll();await waitGeo(h);
+ const finish=h.holdFull();h.releaseGeo();await new Promise(setImmediate);assert.deepEqual(h.rows(),[]);
+ finish([{id:1,region:'Apulia',timezone:'Europe/Rome'}],[{spot_id:1,sport_id:1}]);await pending;
+ assert.deepEqual(h.geo()[0].map(s=>s.id),[1,99]);assert.deepEqual(h.rows(),[tokyoNext]);
+});
+test('account change discards delayed spot data as well as the session rows',async()=>{
+ const h=harness([tokyoNext]);h.setGeo([tokyo],[link]);h.holdGeo();const pending=h.poll();await waitGeo(h);h.invalidate();h.releaseGeo();await pending;
+ assert.deepEqual(h.geo(),[[],[]]);assert.deepEqual(h.rows(),[]);assert.equal(h.geoPatches(),0);
 });

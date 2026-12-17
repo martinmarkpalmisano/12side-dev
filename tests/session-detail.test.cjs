@@ -16,7 +16,8 @@ const member=user_id=>({user_id});
 function harness(rows=[]){
  return new Function('Date','initial',`
  let user={id:'u'},profile={},epoch=1,tab='home',region='Apulia',selected=null,localCenter=null,notificationSessionId=null,notificationSessionState='idle',notificationSessionToken=0;
- const spots=[{id:2,region:'Canary Islands'}];
+ let spots=[{id:2,region:'Canary Islands'}],spotSports=[],refreshPromise=null,postCatalogueRequest=null;
+ let geoSpots=[],geoSports=[];function patchNewSessionSpots(){}
  let data=initial,log=[],holds=new Set(),pending=new Map(),failNext=new Set(),renders=0,patches=0,content=null;
  const clone=x=>JSON.parse(JSON.stringify(x));
  function answer(kind,payload){
@@ -25,7 +26,7 @@ function harness(rows=[]){
   if(holds.delete(kind))return new Promise(resolve=>pending.set(kind,()=>{pending.delete(kind);resolve({data:payload})}));
   return Promise.resolve({data:payload});
  }
- const db={from:()=>({select:()=>{let kind,cut,id;
+ const db={from:table=>({select:()=>{if(table!=='sessions')return {in:(key,ids)=>answer(table,clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key]))))};let kind,cut,id;
   const q={eq:(k,v)=>{id=v;return q},maybeSingle:()=>answer('detail',clone(data.find(x=>x.id===id)||null)),
     gte:(k,v)=>{kind='recent';cut=v;return q},lt:(k,v)=>{kind='history';cut=v;return q},order:()=>q,
     range:(a,b)=>answer(kind,clone(data.filter(s=>kind==='recent'?Date.parse(s.starts_at)>=Date.parse(cut):Date.parse(s.starts_at)<Date.parse(cut)).slice(a,b+1)))};
@@ -37,10 +38,10 @@ function harness(rows=[]){
  function regionMenu(){}function updateSessionBadge(){}function updateRegionActivityHints(){}function refreshMapSessionActivity(){}function renderSessions(){}
  function activeSessions(){return sessions.filter(s=>Date.parse(s.starts_at)>=Date.now()-86400000)}
  function saveSeenSessions(){}const msg=e=>e.message,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>task(),expired=()=>false,console={warn(){}};
- function sessionCard(s){return 'SESSION '+s.id+' members:'+s.members.map(m=>m.user_id).join(',')}
+ function sessionCard(s){return 'SESSION '+s.id+' '+(spots.find(x=>x.id===s.spot_id)?.name||'')+' members:'+s.members.map(m=>m.user_id).join(',')}
  ${code}
  function open(kind,id){tab=kind==='shared'?'shared-session':'notification-session';return kind==='shared'?loadSharedSession(id):loadNotificationSession(id)}
- return {open,poll:refreshActiveSessions,refresh:refreshSessionSnapshot,detail:(kind,id,options)=>loadSessionDetail(kind,id,options),rows:()=>sessions,view:()=>sessionDetailInfo(),html:()=>content?._detailHTML,log,counts:()=>({renders,patches}),region:()=>region,setData:x=>{data=x},hold:k=>holds.add(k),release:k=>{if(!pending.has(k))throw Error('request not pending: '+k);pending.get(k)()},waiting:k=>pending.has(k),fail:k=>failNext.add(k),setTab:x=>{tab=x},reset:()=>{epoch++;user={id:'new'};sessions=[];sessionRequest=null;sessionDetailRequest=null;sessionsToken++;sharedSessionToken++;notificationSessionToken++;sharedSessionState='idle';notificationSessionState='idle';sharedSessionId=null;notificationSessionId=null;tab='home'}};
+ return {geo:()=>[spots,spotSports],setGeo:(sp,ss)=>{geoSpots=sp;geoSports=ss},open,poll:refreshActiveSessions,refresh:refreshSessionSnapshot,detail:(kind,id,options)=>loadSessionDetail(kind,id,options),rows:()=>sessions,view:()=>sessionDetailInfo(),html:()=>content?._detailHTML,log,counts:()=>({renders,patches}),region:()=>region,setData:x=>{data=x},hold:k=>holds.add(k),release:k=>{if(!pending.has(k))throw Error('request not pending: '+k);pending.get(k)()},waiting:k=>pending.has(k),fail:k=>failNext.add(k),setTab:x=>{tab=x},reset:()=>{epoch++;user={id:'new'};sessions=[];sessionRequest=null;sessionDetailRequest=null;sessionsToken++;sharedSessionToken++;notificationSessionToken++;sharedSessionState='idle';notificationSessionState='idle';sharedSessionId=null;notificationSessionId=null;tab='home'}};
  `)(Clock,rows);
 }
 async function waitFor(h,k){for(let i=0;i<30&&!h.waiting(k);i++)await Promise.resolve();assert.ok(h.waiting(k),k)}
@@ -106,4 +107,13 @@ test('post-mutation detail read does not coalesce with an older targeted request
  const old=h.detail('shared','s',{background:true});await waitFor(h,'detail');h.setData([]);
  const fresh=h.detail('shared','s',{background:true,force:true});h.release('detail');
  await Promise.all([old,fresh]);assert.equal(h.view().row,null);assert.match(h.html(),/no longer available/);
+});
+
+for(const kind of ['shared','notification'])test(kind+' detail resolves missing spot, offers retry before publication on lookup failure',async()=>{
+ const q={...row('newspot'),spot_id:99},spot={id:99,name:'Tokyo spot',region:'Tokyo',timezone:'Asia/Tokyo'},h=harness([q]);
+ h.setGeo([spot],[{spot_id:99,sport_id:1}]);h.fail('spots');await h.open(kind,q.id);
+ assert.equal(h.view().state,'error');assert.equal(h.view().row,null);assert.doesNotMatch(h.html(),/SESSION newspot/);
+ await h.open(kind,q.id);assert.equal(h.view().state,'ready');assert.match(h.html(),/Tokyo spot/);
+ assert.equal(h.geo()[0].find(s=>s.id===99).timezone,'Asia/Tokyo');
+ if(kind==='shared')assert.equal(h.region(),'Tokyo');
 });
