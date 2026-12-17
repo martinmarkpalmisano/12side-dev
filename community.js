@@ -213,11 +213,30 @@ function chooseRegion(){
 const dailyCount=(id,now=Date.now())=>{const zone=zoneFor(spots.find(s=>s.id===id));return filtered().filter(p=>p.spot_id===id&&postIsRelevant(p,now,zone)).length};
 let renderedDay='',sessionRenderedDay='',markers=new Map();
 const POST_FIELDS='*,author:profiles!posts_user_id_fkey(display_name),comments(id,content,created_at,user_id,author:profiles!comments_user_id_fkey(display_name)),likes(user_id)';
+function postCursorFilter(row){
+ // PostgREST .or() uses raw filter syntax. These values come from the DB, but
+ // still escape them and retain the original timestamp (including microseconds).
+ const quote=value=>'"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+ if(!row?.id||!Number.isFinite(Date.parse(row.created_at)))throw Error('Invalid post cursor');
+ const created=quote(row.created_at),id=quote(row.id);
+ return 'created_at.lt.'+created+',and(created_at.eq.'+created+',id.lt.'+id+')';
+}
 async function fetchAllPosts(){
- const rows=[];const pageSize=100;
- for(let offset=0;;offset+=pageSize){
-  const batch=checked(await db.from('posts').select(POST_FIELDS).order('created_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+pageSize-1));
-  rows.push(...batch);if(batch.length<pageSize)return rows;
+ // A moving offset can duplicate or skip an existing post during concurrent
+ // inserts/deletes. The immutable (created_at,id) cursor anchors each page.
+ const rows=[],ids=new Set(),pageSize=100;let cursor=null;
+ for(;;){
+  let query=db.from('posts').select(POST_FIELDS).order('created_at',{ascending:false}).order('id',{ascending:false});
+  if(cursor)query=query.or(postCursorFilter(cursor));
+  const batch=checked(await query.range(0,pageSize-1));
+  for(const row of batch){
+   // A correct strict cursor never repeats an ID. Do not publish a partial
+   // or ambiguous snapshot if the backend unexpectedly returns overlap.
+   if(!row?.id||ids.has(row.id))throw Error('Post pagination returned an invalid or repeated ID');
+   ids.add(row.id);rows.push(row);
+  }
+  if(batch.length<pageSize)return rows;
+  cursor=batch[batch.length-1];
  }
 }
 // Track full catalogue writers so a targeted session lookup cannot be overwritten by an older read.
