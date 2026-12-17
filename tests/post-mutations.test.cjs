@@ -3,7 +3,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i,a);return source.slice(i,j)}
-const refreshCode=between('async function refresh(){','const filtered=');
+const refreshCode=between('// Activity rows depend','let postCatalogueRequest=')+between('async function refresh(){','const filtered=');
 const syncCode=between('async function sync(initial=null){','async function resumeSession()');
 const submitCode=between("document.addEventListener('submit',async e=>{const f=e.target;","document.addEventListener('click',async e=>{const b=e.target.closest('button');");
 const clickCode=between("document.addEventListener('click',async e=>{const b=e.target.closest('button');","(async()=>{nav.style.display");
@@ -13,7 +13,7 @@ const oldPost={id:'p',user_id:'u',spot_id:1,sport_id:1,content:'Yesterday',creat
 const now=Date.parse('2026-12-17T10:00:00Z');
 function harness(options={}){
  return new Function('options','initial','clone','now',`
- let user={id:'u'},epoch=1,profile={id:'u',display_name:'Rider'},spots=[{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'}],sports=[{id:1}],spotSports=[],posts=[clone(initial)],refreshPromise=null,notificationPostRequest=null,starting=false,activityWriteGeneration=0,activityState='ready',activityReloadFailed=false,tab='home',notice='',busy=false,mode='login',defaultRegion='Worldwide',regionPreferenceNeedsChoice=false,qualifiedPreferenceReady=true,preferencesReady=true,pendingShare=null,region='Worldwide',localCenter=null,filter='',selected=null,composeRegion='Worldwide',composeSport='1',composeSpot=null,composeReturnTab='home',profileSettings=false;
+ let user={id:'u'},epoch=1,profile={id:'u',display_name:'Rider'},spots=[{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'}],sports=[{id:1}],spotSports=[{spot_id:1,sport_id:1}],posts=[clone(initial)],refreshPromise=null,notificationPostRequest=null,postCatalogueRequest=null,starting=false,activityWriteGeneration=0,activityState='ready',activityReloadFailed=false,tab='home',notice='',busy=false,mode='login',defaultRegion='Worldwide',regionPreferenceNeedsChoice=false,qualifiedPreferenceReady=true,preferencesReady=true,pendingShare=null,region='Worldwide',localCenter=null,filter='',selected=null,composeRegion='Worldwide',composeSport='1',composeSpot=null,composeReturnTab='home',profileSettings=false;
  let stored=[clone(initial)],storedProfile=clone(profile),reads=0,writes=0,clickHandler,submitHandler,alerts=[],visible=[],notices=[],renderCount=0,hold=new Set(options.hold||[1]),pending=new Map(),fail=new Set(options.fail||[]);
  if(options.liked){stored[0].likes=[{user_id:'u'}];posts=clone(stored)}
  const document={querySelector(){return null},getElementById(){return null},addEventListener(type,fn){if(type==='click')clickHandler=fn;else if(type==='submit')submitHandler=fn}};

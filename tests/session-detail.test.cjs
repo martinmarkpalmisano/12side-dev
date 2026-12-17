@@ -8,6 +8,7 @@ const code=[
  between('async function refreshActiveSessions(){','let inbox='),
  between('let sharedSessionId=','function applyShareTarget('),
  between('function renderNotificationSession(){','// A notification is a direct link'),
+ between('// Activity rows depend','let postCatalogueRequest='),
  between('// Query all potential local-day active sessions','function sessionCard(')
 ].join('\n');
 const now=Date.parse('2026-12-17T14:00:00Z');
@@ -17,7 +18,7 @@ const member=user_id=>({user_id});
 function harness(rows=[]){
  return new Function('Date','initial',`
  let user={id:'u'},profile={},epoch=1,tab='home',region='geo:italy:apulia',selected=null,localCenter=null,notificationSessionId=null,notificationSessionState='idle',notificationSessionToken=0;
- let spots=[{id:2,country:'Spain',region:'Canary Islands'}],spotSports=[],refreshPromise=null,postCatalogueRequest=null;
+ let spots=[{id:2,country:'Spain',region:'Canary Islands'}],spotSports=[{spot_id:2,sport_id:1}],refreshPromise=null,postCatalogueRequest=null,notificationPostRequest=null;
  let geoSpots=[],geoSports=[];function patchCatalogueView(){}
  let data=initial,log=[],holds=new Set(),pending=new Map(),failNext=new Set(),renders=0,patches=0,content=null;
  const clone=x=>JSON.parse(JSON.stringify(x));

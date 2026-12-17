@@ -4,29 +4,33 @@ const source=fs.readFileSync(path.join(__dirname,'..','community.js'),'utf8');
 function between(a,b){const i=source.indexOf(a),j=source.indexOf(b,i+a.length);assert.ok(i>=0&&j>i);return source.slice(i,j)}
 const refreshCode=between('// Track full catalogue writers','const filtered=');
 const regionCode=between('// Geographic identity is country-scoped','const regionSpots=');
+const line=p=>source.split('\n').find(l=>l.startsWith(p));
+const geographicActivityCode=[line('const regionSpots='),line('const supportsSport='),line('const compatibleSpots='),line('const filtered='),between('const zoneFor=','function fallbackRegion()'),between('function regionsWithRelevantActivity(','function updateRegionActivityHints(')].join('\n');
 const cataloguePatchCode=between('function mapActivityTitle(){','function fitRegionalMap(){');
 function harness({state='ready',view='map'}={}){
  return new Function('state','view',`
  let activityState=state,activityReloadFailed=false,starting=false,tab=view,user={id:'u'},epoch=1,profile={id:'u'},spots=[{id:1}],sports=[{id:1}],spotSports=[{spot_id:1,sport_id:1}],posts=state==='ready'?[{id:'old',photo_url:null}]:[],notice='',defaultRegion='Worldwide',preferencesReady=true,qualifiedPreferenceReady=false,regionPreferenceNeedsChoice=false,pendingShare=null,region='Worldwide';
+ let geoSpots=[],geoSports=[],geoReads=[],geoRelease=null,geoHold=false;
  let raw=[{id:'new',photo_url:null}],release,fail=false,hold=true,renderCount=0,updates=[],signs=0;
  const status={innerHTML:''},feed={draft:'unsubmitted comment',editing:'draft edit',opened:true},document={getElementById:id=>id==='community-activity-status'?status:id===(tab==='map'?'map-activity-feed':'beach-feed')?feed:null};
  let photoNode=null;const CSS={escape:String};document.createElement=()=>({className:'',src:'',alt:'',loading:'',getAttribute(name){return this[name]}});
  const main={querySelector:s=>s.startsWith('[data-post-photo=')?photoNode:null,insertAdjacentHTML(){}},console={warn(){}},diagnostic=()=>{},msg=e=>e.message,expired=()=>false,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>Promise.resolve().then(task);
  const tables={profiles:profile,spots,sports,spot_sports:spotSports,rider_preferences:{default_region:'Worldwide'}};
- const db={from:table=>{const q={select:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:tables[table]}),order:()=>Promise.resolve({data:tables[table]}),then:resolve=>resolve({data:tables[table]})};return q},storage:{from:()=>({createSignedUrl:async url=>{signs++;return {data:{signedUrl:'signed:'+url}}}})}};
+ const db={from:table=>{const q={select:()=>q,eq:()=>q,in:(key,ids)=>{geoReads.push([table,ids]);const rows=(table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key]));if(geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>geoRelease=()=>resolve({data:rows}))}return Promise.resolve({data:rows})},maybeSingle:()=>Promise.resolve({data:tables[table]}),order:()=>Promise.resolve({data:tables[table]}),then:resolve=>resolve({data:tables[table]})};return q},storage:{from:()=>({createSignedUrl:async url=>{signs++;return {data:{signedUrl:'signed:'+url}}}})}};
  function fetchAllPosts(){if(fail)return Promise.reject(Error('offline'));if(hold)return new Promise(resolve=>{release=()=>resolve(raw)});return Promise.resolve(raw)}
  const snapshot=()=>({state:activityState,ids:posts.map(p=>p.id),status:status.innerHTML});
  function render(){renderCount++;feed.draft='';feed.editing='';feed.opened=false}
- let map=null,selected=null,filter='',locationRequest=0,localCenter=null,patches=0,refreshPromise=null;
- const compatibleSpots=()=>spots;function regionMenu(){patches++}function updateSessionBadge(){}
+ let map=null,selected=null,filter='',locationRequest=0,localCenter=null,patches=0,refreshPromise=null,notificationPostRequest=null;
+ const activeSessions=()=>[];function regionMenu(){patches++}function updateSessionBadge(){}
  function refreshMapSessionActivity(){updates.push(snapshot())}
  function refreshBeachActivity(){updates.push(snapshot())}
  function updateRegionActivityHints(){}
  function loadSessions(){}function refreshActiveSessions(){}
  ${regionCode}
+ ${geographicActivityCode}
  ${refreshCode}
  ${cataloguePatchCode}
- return {refresh,refreshPostCatalogue,snapshot,feed,patches:()=>patches,setCatalogue:next=>{tables.spots=next},updates,renderCount:()=>renderCount,ready:()=>!!release,release:()=>{hold=false;release()},fail:()=>{fail=true;hold=false},recover:()=>{fail=false;hold=false},setRaw:v=>raw=v,signs:()=>signs,photo:p=>refreshPostPhoto(p,()=>true,epoch),rows:()=>posts,setPhotoNode:node=>photoNode=node};
+ return {refresh,refreshPostCatalogue,snapshot,feed,geoReads,geo:()=>[spots,spotSports],setGeo:(sp,ss)=>{geoSpots=sp;geoSports=ss},holdGeo:()=>geoHold=true,geoWaiting:()=>!!geoRelease,releaseGeo:()=>geoRelease(),setFilter:v=>filter=v,viewActivity:()=>({visible:filtered(true).map(p=>p.id),markers:compatibleSpots(filter).map(s=>s.id),regions:[...regionsWithRelevantActivity(Date.parse('2026-12-17T10:00:00Z'))],zone:zoneFor(spots.find(s=>s.id===2))}),patches:()=>patches,setCatalogue:next=>{tables.spots=next},updates,renderCount:()=>renderCount,ready:()=>!!release,release:()=>{hold=false;release()},fail:()=>{fail=true;hold=false},recover:()=>{fail=false;hold=false},setRaw:v=>raw=v,signs:()=>signs,photo:p=>refreshPostPhoto(p,()=>true,epoch),rows:()=>posts,setPhotoNode:node=>photoNode=node};
  `)(state,view)
 }
 async function waitRead(h){for(let i=0;i<30&&!h.ready();i++)await Promise.resolve();assert.ok(h.ready())}
@@ -99,4 +103,22 @@ test('a renamed spot updates a card while preserving open comments, typed commen
  return {html,opened:!comments.hidden,draft:comments.draft.value,editing:!comments.form.hidden,edit:comments.form.elements.comment.value,display:comments.display.hidden,focused:document.activeElement===comments.form.elements.comment,cursor:[document.activeElement.selectionStart,document.activeElement.selectionEnd]};
  `)();
  assert.deepEqual(state,{html:'Renamed spot',opened:true,draft:'draft comment',editing:true,edit:'draft edit',display:true,focused:true,cursor:[2,5]});
+});
+
+const tokyo={id:2,country:'Japan',region:'Tokyo',timezone:'Asia/Tokyo'};
+const report={id:'report',spot_id:2,sport_id:1,created_at:'2026-12-17T09:00:00Z',comments:[],photo_url:null};
+const association={spot_id:2,sport_id:1};
+test('post arriving after catalogue read resolves missing geography before publication; only unique missing IDs are fetched',async()=>{
+ const h=harness();h.setFilter('1');h.setRaw([report,{...report,id:'second'},{id:'global',spot_id:null,sport_id:1}]);h.setGeo([tokyo],[association]);h.holdGeo();
+ const pending=h.refresh();await waitRead(h);h.release();for(let i=0;i<30&&!h.geoWaiting();i++)await Promise.resolve();assert.ok(h.geoWaiting());
+ assert.deepEqual(h.snapshot().ids,['old']);h.releaseGeo();assert.equal(await pending,true);
+ assert.deepEqual(h.geoReads,[['spots',[2]],['spot_sports',[2]]]);assert.deepEqual(h.viewActivity(),{visible:['report','second','global'],markers:[1,2],regions:['geo:japan:tokyo'],zone:'Asia/Tokyo'});assert.equal(h.renderCount(),0);
+});
+test('known spot missing sport link is repaired; incomplete lookup keeps last activity and exposes retry',async()=>{
+ const h=harness();h.setCatalogue([{id:1},tokyo]);h.setFilter('1');h.setRaw([report]);h.recover();h.setGeo([tokyo],[]);
+ assert.equal(await h.refresh(),false);assert.deepEqual(h.snapshot().ids,['old']);assert.match(h.snapshot().status,/previously loaded/);assert.deepEqual(h.viewActivity().markers,[1]);
+ h.setGeo([tokyo],[association]);assert.equal(await h.refresh(),true);assert.deepEqual(h.viewActivity().visible,['report']);assert.deepEqual(h.viewActivity().markers,[1,2]);assert.equal(h.geo()[0].length,2);
+});
+test('Worldwide and already compatible posts do not incur geographic lookups',async()=>{
+ const h=harness();h.setRaw([{...report,spot_id:1},{...report,id:'global',spot_id:null}]);h.recover();assert.equal(await h.refresh(),true);assert.deepEqual(h.geoReads,[]);
 });

@@ -16,6 +16,7 @@ const code = [
  between('function regionsWithRelevantActivity(','function updateRegionActivityHints('),
  line('const regionSpots='),line('const filtered='),line('const dailyCount='),
  between('const activeSessionCount=','function mapActivityItemHTML('),
+ between('// Activity rows depend','let postCatalogueRequest='),
  between('// Query all potential local-day active sessions','function sessionCard(')
 ].join('\n');
 const mk=(id,spot,starts,sport=1,members=[])=>({id,spot_id:spot,sport_id:sport,starts_at:starts,created_at:'2026-12-16T09:00:00Z',organizer_id:'other',members});
@@ -24,7 +25,7 @@ function harness(initial=[]){
  class Clock extends Date { static now(){return now} }
  const setup=new Function('Date','initial',`
  let user={id:'qa'},profile={},epoch=1,tab='map',region='geo:italy:apulia',filter='',selected=null,activityState='ready',posts=[];
- let spots=[{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'},{id:2,country:'Spain',region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1}],refreshPromise=null,postCatalogueRequest=null;
+ let spots=[{id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'},{id:2,country:'Spain',region:'Canary Islands',timezone:'Atlantic/Canary'}],spotSports=[{spot_id:1,sport_id:1},{spot_id:1,sport_id:2},{spot_id:2,sport_id:1},{spot_id:2,sport_id:2}],refreshPromise=null,postCatalogueRequest=null,notificationPostRequest=null;
  let geoSpots=[],geoSports=[],geoLog=[],geoFail=false,geoHold=false,geoRelease=null,geoPatches=0;
  const expired=()=>false;function patchCatalogueView(){geoPatches++}
  const badge={hidden:true,textContent:''},nav={querySelector:()=>({querySelector:()=>badge,classList:{toggle(){}},setAttribute(){}})};
@@ -128,4 +129,10 @@ test('targeted spot read waits out a newer full catalogue writer and cannot be o
 test('account change discards delayed spot data as well as the session rows',async()=>{
  const h=harness([tokyoNext]);h.setGeo([tokyo],[link]);h.holdGeo();const pending=h.poll();await waitGeo(h);h.invalidate();h.releaseGeo();await pending;
  assert.deepEqual(h.geo(),[[],[]]);assert.deepEqual(h.rows(),[]);assert.equal(h.geoPatches(),0);
+});
+
+test('known session spot with missing sport association uses the same geographic repair',async()=>{
+ const h=harness([mk('new-sport',1,'2026-12-18T10:00:00Z',3)]);
+ const sameSpot={id:1,country:'Italy',region:'Apulia',timezone:'Europe/Rome'},link={spot_id:1,sport_id:3};
+ h.setGeo([sameSpot],[link]);await h.poll();assert.deepEqual(h.geoLog,[['spots',[1]],['spot_sports',[1]]]);assert.ok(h.geo()[1].some(a=>a.spot_id===1&&a.sport_id===3));assert.deepEqual(h.active(),['new-sport']);
 });

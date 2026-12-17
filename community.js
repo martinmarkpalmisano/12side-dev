@@ -221,14 +221,44 @@ async function fetchAllPosts(){
  }
 }
 // Track full catalogue writers so a targeted session lookup cannot be overwritten by an older read.
+// Activity rows depend on both their physical spot and its sport association.
+// Worldwide posts have no spot and never trigger a geographic lookup.
+function missingActivitySpotIds(rows,locations=spots,associations=spotSports){
+ const known=new Set(locations.map(s=>s.id)),pairs=new Set(associations.map(s=>JSON.stringify([s.spot_id,s.sport_id])));
+ return [...new Set(rows.filter(r=>r.spot_id!=null&&(!known.has(r.spot_id)||!pairs.has(JSON.stringify([r.spot_id,r.sport_id])))).map(r=>r.spot_id))];
+}
+async function readActivityGeography(ids){
+ const locations=[],associations=[];
+ for(let i=0;i<ids.length;i+=100){
+  const batch=ids.slice(i,i+100);
+  const [sp,ss]=await Promise.all([
+   bounded(()=>db.from('spots').select('*').in('id',batch),'Activity spots'),
+   bounded(()=>db.from('spot_sports').select('spot_id,sport_id').in('spot_id',batch),'Activity spot sports')
+  ]);
+  locations.push(...checked(sp));associations.push(...checked(ss));
+ }
+ return [locations,associations];
+}
+// Validate the complete resulting snapshot before mutating any catalogue state.
+// Merge only missing information; never replace a newer spot or association.
+function mergeActivityGeography(rows,[locations,associations]){
+ const remaining=missingActivitySpotIds(rows);if(!remaining.length)return false;
+ const wanted=new Set(remaining),known=new Set(spots.map(s=>s.id)),pairs=new Set(spotSports.map(s=>JSON.stringify([s.spot_id,s.sport_id])));
+ const nextSpots=[...spots,...locations.filter(s=>wanted.has(s.id)&&!known.has(s.id))].sort((a,b)=>a.id-b.id);
+ const nextAssociations=[...spotSports,...associations.filter(s=>wanted.has(s.spot_id)&&!pairs.has(JSON.stringify([s.spot_id,s.sport_id])))];
+ if(missingActivitySpotIds(rows,nextSpots,nextAssociations).length)throw Error('Activity spot or sport association unavailable. Retry the refresh.');
+ spots=nextSpots;spotSports=nextAssociations;return true;
+}
 let postCatalogueRequest=null,activityWriteGeneration=0;
 async function refreshPostCatalogue(){
  const e=epoch,uid=user?.id;
  if(!uid)return false;
  if(postCatalogueRequest?.epoch===e)return postCatalogueRequest.promise;
+ const priorRefresh=refreshPromise,priorNotification=notificationPostRequest?.promise;
  const request={epoch:e,promise:null};postCatalogueRequest=request;
  request.promise=(async()=>{
-  if(refreshPromise)await refreshPromise;
+  if(priorRefresh)await priorRefresh;
+  if(priorNotification){try{await priorNotification}catch{}}
   if(e!==epoch||user?.id!==uid)return false;
   const read=async()=>{const results=await Promise.all([bounded(()=>db.from('spots').select('*').order('id'),'Spots'),bounded(()=>db.from('sports').select('*').order('id'),'Sports'),bounded(()=>db.from('spot_sports').select('spot_id,sport_id'),'Sport associations')]);return results.map(checked)};
   let data;
@@ -317,8 +347,17 @@ async function refresh(){
   const raw=await bounded(()=>fetchAllPosts(),'Community activity',15000);
   // A read started before an acknowledged write is not a valid new snapshot.
   if(!valid()||writeGeneration!==activityWriteGeneration)return false;
+  // This refresh owns the catalogue writer slot: never wait on refreshPromise itself.
+  const missing=missingActivitySpotIds(raw);
+  let repaired=false;
+  if(missing.length){
+   const geography=await readActivityGeography(missing);
+   if(!valid()||writeGeneration!==activityWriteGeneration)return false;
+   repaired=mergeActivityGeography(raw,geography);
+  }
   const previous=new Map(posts.map(p=>[p.id,p]));
    posts=raw.map(p=>{const old=previous.get(p.id),same=old?.photo_url===p.photo_url;return {...p,photo:same?old?.photo||'':'',photoExpiresAt:same?old?.photoExpiresAt||0:0}});activityState='ready';activityReloadFailed=false;
+   if(repaired)patchCatalogueView();
  }catch(err){if(!valid()||writeGeneration!==activityWriteGeneration)return false;if(expired(err))throw err;if(!hadActivity)activityState='error';else activityReloadFailed=true;console.warn('[12side activity]',msg(err))}
  if(!valid())return;
  refreshActivityView();
@@ -757,7 +796,7 @@ function mergeNotificationPost(id,row){
 }
 async function loadNotificationPost(){
  if(!user||tab!=='notification-post'||!notificationPost?.post_id)return;
- const n=notificationPost,id=n.post_id,e=epoch,uid=user.id,t=++notificationPostToken,prior=refreshPromise;
+ const n=notificationPost,id=n.post_id,e=epoch,uid=user.id,t=++notificationPostToken,prior=refreshPromise,priorCatalogue=postCatalogueRequest?.epoch===epoch?postCatalogueRequest.promise:null;
  const valid=()=>e===epoch&&user?.id===uid&&t===notificationPostToken&&notificationPost?.id===n.id;
  notificationPostState='loading';patchNotificationPostView();
  const request={promise:null};notificationPostRequest=request;
@@ -765,12 +804,22 @@ async function loadNotificationPost(){
   try{
    // Serialize with any full refresh already in progress so an older snapshot cannot overwrite the newly read post.
    if(prior){try{await prior}catch{}}
+   if(priorCatalogue){try{await priorCatalogue}catch{}}
    if(!valid())return;
    const read=()=>bounded(()=>db.from('posts').select(POST_FIELDS).eq('id',id).maybeSingle(),'Notification post',8000).then(checked);
    let row;
    try{row=await read()}catch(err){if(!valid()||!expired(err))throw err;if(!await ensureSession(true)||!valid())return;row=await read()}
    if(!valid())return;
+   let repaired=false;
+   const missing=row?missingActivitySpotIds([row]):[];
+   if(missing.length){
+    let geography;
+    try{geography=await readActivityGeography(missing)}catch(err){if(!valid()||!expired(err))throw err;if(!await ensureSession(true)||!valid())return;geography=await readActivityGeography(missing)}
+    if(!valid())return;
+    repaired=mergeActivityGeography([row],geography);
+   }
    const current=mergeNotificationPost(id,row);notificationPostState='ready';
+   if(repaired)patchCatalogueView();
    updateRegionActivityHints();
    if(tab==='notification-post')patchNotificationPostView();else if(tab==='map'||tab==='home')refreshActivityView();
    if(current)void refreshPostPhoto(current,valid,e).catch(err=>console.warn('Notification photo',msg(err)));
@@ -807,13 +856,12 @@ setInterval(()=>{if(user&&profile&&!document.hidden&&!busy){void refreshInbox(ta
 // Query all potential local-day active sessions (48h lookback covers all spot time zones),
  // plus older history only on demand. Both ranges populate the same canonical collection.
 const SESSION_FIELDS='id,organizer_id,spot_id,sport_id,starts_at,created_at,description,organizer:profiles!sessions_organizer_id_fkey(display_name),members:session_participants(user_id,rider:profiles!session_participants_user_id_fkey(display_name))';
-// Resolve referenced geography before publishing session rows. Only unknown IDs are looked up.
+// Resolve referenced geography before publishing session rows. Only incomplete IDs are looked up.
 let sessionSpotRequest=null;
-function missingSessionSpots(rows){const known=new Set(spots.map(s=>s.id));return [...new Set(rows.map(s=>s.spot_id).filter(id=>!known.has(id)))]}
 async function waitForCatalogueWriters(valid,whenClear=()=>true){
  const waited=new Set();
  while(valid()){
-  const pending=[refreshPromise,postCatalogueRequest?.epoch===epoch?postCatalogueRequest.promise:null].filter(p=>p&&!waited.has(p));
+  const pending=[refreshPromise,postCatalogueRequest?.epoch===epoch?postCatalogueRequest.promise:null,notificationPostRequest?.promise].filter(p=>p&&!waited.has(p));
   if(!pending.length)return whenClear();
   pending.forEach(p=>waited.add(p));await Promise.allSettled(pending);
  }
@@ -821,7 +869,7 @@ async function waitForCatalogueWriters(valid,whenClear=()=>true){
 }
 async function resolveSessionSpots(rows,valid){
  if(!valid())return false;
- if(!missingSessionSpots(rows).length)return true;
+ if(!missingActivitySpotIds(rows).length)return true;
  const e=epoch,uid=user?.id,current=()=>e===epoch&&user?.id===uid;
  const prior=sessionSpotRequest?.epoch===e?sessionSpotRequest.promise:null;
  const request={epoch:e,promise:null};sessionSpotRequest=request;
@@ -830,33 +878,12 @@ async function resolveSessionSpots(rows,valid){
   if(!current()||!valid())return false;
   // A full refresh may already have discovered the spot; do not make a redundant lookup.
   if(!await waitForCatalogueWriters(current)||!valid())return false;
-  const ids=missingSessionSpots(rows);if(!ids.length)return true;
-  const read=async()=>{
-   const locations=[],associations=[];
-   for(let i=0;i<ids.length;i+=100){
-    const batch=ids.slice(i,i+100);
-    const [sp,ss]=await Promise.all([
-     bounded(()=>db.from('spots').select('*').in('id',batch),'Session spots'),
-     bounded(()=>db.from('spot_sports').select('spot_id,sport_id').in('spot_id',batch),'Session spot sports')
-    ]);
-    locations.push(...checked(sp));associations.push(...checked(ss));
-   }
-   return [locations,associations];
-  };
+  const ids=missingActivitySpotIds(rows);if(!ids.length)return true;
   let data;
-  try{data=await read()}catch(err){if(!current()||!valid()||!expired(err))throw err;if(!await ensureSession(true)||!current()||!valid())return false;data=await read()}
+  try{data=await readActivityGeography(ids)}catch(err){if(!current()||!valid()||!expired(err))throw err;if(!await ensureSession(true)||!current()||!valid())return false;data=await readActivityGeography(ids)}
   // Merge synchronously once all older catalogue writers are settled.
   return waitForCatalogueWriters(()=>current()&&valid(),()=>{
-   const remaining=missingSessionSpots(rows),[locations,associations]=data;
-   const byId=new Map(locations.map(s=>[s.id,s]));
-   if(remaining.some(id=>!byId.has(id)))throw Error('Session spot unavailable. Retry the refresh.');
-   if(remaining.length){
-    const added=new Set(remaining);
-    // Never replace a spot or its associations already acquired by another catalogue writer.
-    spots=[...spots,...remaining.map(id=>byId.get(id))].sort((a,b)=>a.id-b.id);
-    spotSports=[...spotSports.filter(s=>!added.has(s.spot_id)),...associations.filter(s=>added.has(s.spot_id))];
-    patchCatalogueView();
-   }
+   if(mergeActivityGeography(rows,data))patchCatalogueView();
    return true;
   });
  })();
@@ -1214,9 +1241,10 @@ async function ensureSession(force=false){
 }
 async function sync(initial=null){
  if(refreshPromise)return refreshPromise;
- const currentEpoch=epoch,priorNotification=notificationPostRequest?.promise;
+ const currentEpoch=epoch,priorNotification=notificationPostRequest?.promise,priorCatalogue=postCatalogueRequest?.epoch===epoch?postCatalogueRequest.promise:null;
  refreshPromise=(async()=>{
   if(priorNotification){try{await priorNotification}catch{}}
+  if(priorCatalogue){try{await priorCatalogue}catch{}}
   if(currentEpoch!==epoch||!user)return;diagnostic('Checking session');if(!(initial?.user?.id===user.id&&initial.expires_at>Date.now()/1000+60)&&!await ensureSession())return;
   let refreshed;
   try{refreshed=await refresh()}catch(e){
