@@ -496,3 +496,192 @@ test('an acknowledgement after a sign-in change cannot mutate the next session c
  h.run("epoch++;user={id:'someone-else'};sessions=[]");gate.resolve();await action;
  assert.equal(h.state.reads,0);assert.equal(h.members(),'removed');assert.equal(h.run('notice'),'');
 });
+
+// A warm session list can lose either range independently. An identical
+// response after recovery still needs to clear the corresponding message.
+function warmList(){
+ const h=fixture(),fail=new Set(),calls=[];
+ const current={id:'a',sport_id:1,spot_id:1,organizer_id:'host',members:[],
+  starts_at:'2026-12-28T13:00:00Z',description:'Upcoming outing'};
+ const past={...current,id:'b',starts_at:'2026-12-16T13:00:00Z',description:'Older outing'};
+ const rows={recent:[current],history:[past]};
+ h.ctx.old=[current,past];h.run("tab='sessions';sessions=old;render()");
+ h.backend.from=table=>{
+  assert.equal(table,'sessions');let range;
+  return {select(){return this},gte(){range='recent';return this},lt(){range='history';return this},order(){return this},
+   async range(){calls.push(range);return fail.has(range)?lost:{data:structuredClone(rows[range])}}};
+ };
+ async function refresh(){
+  calls.length=0;
+  await h.click({dataset:{sessionRefresh:'1'},closest(){return null}});
+  await h.run('sessionRequest?.promise');await tick();
+  assert.deepEqual([...calls].sort(),['history','recent']);
+ }
+ return {...h,rows,fail,refresh};
+}
+for(const range of ['recent','history'])test('Sessions retains cached '+range+' with an explicit warning, then clears it even if rows are identical',async()=>{
+ const h=warmList();h.fail.add(range);await h.refresh();
+ assert.match(h.main.innerHTML,/Upcoming outing/);assert.match(h.main.innerHTML,/Older outing/);
+ assert.match(h.main.innerHTML,range==='recent'?/Recent and upcoming sessions could not be refreshed/:/Older sessions could not be refreshed/);
+ assert.equal(h.run('sessionsState+":"+sessionHistoryState'),'ready:ready');
+ h.fail.clear();await h.refresh();
+ assert.doesNotMatch(h.main.innerHTML,/could not be refreshed/);
+ assert.equal(h.run('sessions.length'),2);
+});
+test('recent-only recovery removes a cancelled outing while the older list stays marked as stale',async()=>{
+ const h=warmList();h.fail.add('recent');h.fail.add('history');await h.refresh();
+ assert.match(h.main.innerHTML,/Sessions could not be refreshed/);
+ h.rows.recent=[];h.fail.delete('recent');await h.run('refreshActiveSessions()');
+ assert.doesNotMatch(h.main.innerHTML,/Upcoming outing/);assert.match(h.main.innerHTML,/Older outing/);
+ assert.match(h.main.innerHTML,/Older sessions could not be refreshed/);
+ h.fail.clear();await h.refresh();
+ assert.doesNotMatch(h.main.innerHTML,/could not be refreshed/);
+});
+test('a session warning is cleared on sign-out',async()=>{
+ const h=warmList();h.fail.add('history');await h.refresh();
+ h.run('authScreen=()=>{}');await h.run('initSession(null)');
+ assert.equal(h.run('sessionRefreshStatus()'),'');
+});
+
+for(const mode of ['post','plan-session','edit-comment'])test(mode+' locks its submitted fields before authentication and restores them on rejection',async()=>{
+ const h=fixture(),authGate=deferred(),writeGate=deferred(),writes=[];
+ const values=mode==='post'?{...draft,photo:null}:mode==='plan-session'?nextSession:{comment:'New text'};
+ const view=h.form(mode==='edit-comment'?'':mode,values);
+ const disabled={disabled:true};view.fields.push(disabled);view.submitter.textContent='Save';
+ if(mode==='edit-comment'){
+  view.f.dataset.commentEdit='c';
+  h.run("tab='home';posts=[{id:'p',comments:[{id:'c',user_id:'me',content:'Previous text'}]}]");
+ }else h.run(mode==='post'?"tab='create';composeRegion='Worldwide'":"tab='plan-session'");
+ h.backend.auth.getSession=()=>authGate.promise;
+ h.backend.from=table=>({
+  insert(row){writes.push([table,row]);return table==='sessions'?{select:()=>writeGate.promise}:writeGate.promise},
+  update(row){writes.push([table,row]);return this},select(){return this},eq(){return this},maybeSingle(){return writeGate.promise}
+ });
+ const sending=view.submit();await tick();
+ assert.ok(view.fields.every(field=>field.disabled));assert.equal(writes.length,0);
+ assert.equal(view.submitter.textContent,'Saving…');
+ authGate.resolve(auth);await tick();
+ assert.ok(view.fields.every(field=>field.disabled));
+ assert.equal(writes.length,1);
+ assert.equal(writes[0][1].content??writes[0][1].description,values.text??values.description??values.comment);
+ writeGate.resolve({status:400,error:{code:'23514',message:'Rejected'}});await sending;
+ assert.deepEqual(h.alerts,['Rejected']);assert.equal(disabled.disabled,true);
+ assert.ok(view.fields.slice(0,-1).every(field=>!field.disabled));
+ assert.equal(view.submitter.textContent,'Save');assert.equal(view.submitter.disabled,false);
+ assert.deepEqual(view.f.values,values);
+});
+test('a refresh during comment editing keeps the original locked form and unlocks that same editor on failure',async()=>{
+ const h=fixture(),gate=deferred(),edit=h.form('',{comment:'Waiting for the wind'});
+ const field=edit.fields[0];edit.f.dataset.commentEdit='c';edit.f.elements={comment:field};
+ h.run("tab='home';posts=[{comments:[{user_id:'me',id:'c',content:'Old'}]}]");
+ h.backend.from=()=>({update(){return this},eq(){return this},select(){return this},maybeSingle(){return gate.promise}});
+ const sending=edit.submit();await tick();assert.equal(field.disabled,true);
+ let replacement,changed=false;
+ const fresh={dataset:{commentEdit:'c'},elements:{comment:{}},closest:()=>({querySelector:()=>({})}),replaceWith(node){replacement=node}};
+ const comments=form=>({hidden:false,querySelector:()=>null,querySelectorAll:()=>[form]});
+ h.ctx.cardNode={querySelector:()=>comments(changed?fresh:edit.f),set innerHTML(html){changed=true}};
+ h.run("card=()=>'<article></article>';updateActivityCard(cardNode,{kind:'post',item:{}},'v2')");
+ gate.resolve({error:{message:'Offline'}});await sending;
+ assert.equal(replacement,edit.f);assert.equal(field.disabled,false);assert.equal(field.value,'Waiting for the wind');
+ assert.deepEqual(h.alerts,['Offline']);
+});
+test('a fresh comment stays editable during a slow write',async()=>{
+ const h=textFixture('comments'),gate=deferred();h.state.reply=gate.promise;
+ const task=h.submit();await tick();
+ assert.ok(h.fields.every(field=>!field.disabled));
+ h.state.field.value='Second comment';gate.resolve({status:201,error:null});await task;
+ assert.equal(h.state.field.value,'Second comment');
+});
+
+function mount(h,nodes){
+ const previous=h.ctx.document.getElementById;
+ h.ctx.document.getElementById=id=>nodes[id]??previous(id);
+}
+for(const success of [true,false])test('saving only the region leaves profile inputs alone on '+(success?'success':'failure'),async()=>{
+ const h=fixture(),gate=deferred(),region=h.form('region-preference',{default_region:'geo:italy:apulia'});
+ const state={hidden:true},needed={removed:false,remove(){this.removed=true}};
+ const profile={elements:{name:{value:'My name'},bio:{value:'New biography'},username:{value:'newuser'}}};
+ h.run("tab='profile';profileSettings=true;preferencesReady=qualifiedPreferenceReady=regionPreferenceNeedsChoice=true");
+ h.ctx.document.querySelector=(old=>sel=>sel.startsWith('meta')?{content:'20000101-1'}:old(sel))(h.ctx.document.querySelector);
+ h.run('render()');
+ mount(h,{profile,'region-save-status':state,'region-choice-needed':needed});
+ const before=h.main.innerHTML;
+ let writes=0;h.backend.rpc=(name,args)=>{
+  assert.equal(name,'set_default_region_key');assert.equal(args.p_region_key,'geo:italy:apulia');writes++;return gate.promise;
+ };
+ const saving=region.submit();await tick();assert.equal(region.fields[0].disabled,true);
+ gate.resolve(success?{data:'geo:italy:apulia'}:lost);await saving;
+ assert.equal(writes,1);assert.equal(h.main.innerHTML,before);
+ assert.equal(h.ctx.document.getElementById('profile'),profile);
+ assert.deepEqual(Object.values(profile.elements).map(el=>el.value),['My name','New biography','newuser']);
+ assert.equal(region.fields[0].disabled,false);assert.equal(state.hidden,!success);
+ assert.equal(needed.removed,success);assert.equal(h.run('defaultRegion'),success?'geo:italy:apulia':'Worldwide');
+ if(success)assert.equal(state.textContent,'Default region saved.');
+ else assert.deepEqual(h.alerts,['Offline']);
+});
+
+function openComposer(){
+ const h=composer(),answers=[],prompts=[];
+ const fields={text:{value:''},wind:{value:''},photo:{files:[]},sport:{value:'1'},spot:{value:''}};
+ h.f.elements=fields;
+ mount(h,{post:h.f});
+ h.ctx.document.querySelector=(old=>sel=>sel==='#post'?h.f:old(sel))(h.ctx.document.querySelector);
+ h.run("updatePostSpots();loadSessions=async()=>true");
+ h.ctx.confirm=question=>{prompts.push(question);return answers.shift()??false};
+ const tab=to=>h.click({type:'button',dataset:{tab:to},closest(){return null}});
+ return {...h,fields,prompts,answers,tab};
+}
+for(const field of ['text','wind','photo','sport','spot'])test('leaving a post with a change to '+field+' needs confirmation',async()=>{
+ const h=openComposer();
+ if(field==='photo')h.fields.photo.files=[{size:1024}];else h.fields[field].value=field==='text'?'Unsent':'2';
+ await h.tab('sessions');
+ assert.equal(h.prompts.length,1);assert.equal(h.run('tab'),'create');
+ assert.equal(h.run('composeRegion'),'Worldwide');assert.equal(h.f.isConnected,true);
+ h.answers.push(true);await h.tab('sessions');
+ assert.equal(h.run('tab'),'sessions');assert.equal(h.inserts.length,0);assert.deepEqual(h.alerts,[]);
+});
+test('retapping Post keeps the existing composer and an unchanged one can close without a prompt',async()=>{
+ const h=openComposer();let authCalls=0;
+ h.backend.auth.getSession=async()=>{authCalls++;return auth};
+ await h.tab('create');
+ assert.equal(authCalls,0);assert.equal(h.run('tab'),'create');assert.equal(h.prompts.length,0);
+ await h.tab('sessions');assert.equal(h.prompts.length,0);assert.equal(h.run('tab'),'sessions');
+});
+test('pending photo verification survives retapping Post, cancelled navigation and offline authentication',async()=>{
+ const h=openComposer();h.state.read={data:null};await h.submit();
+ assert.equal(h.submitter.textContent,'Check publication');
+ await h.tab('create');assert.equal(h.prompts.length,0);
+ await h.tab('sessions');assert.match(h.prompts[0],/unconfirmed/);
+ h.run('openInbox()');assert.match(h.prompts[1],/Check publication/);
+ assert.equal(h.run('tab'),'create');
+ h.backend.auth.getSession=async()=>lost;await h.submit();
+ assert.equal(h.submitter.textContent,'Check publication');assert.equal(h.submitter.disabled,false);
+ h.backend.auth.getSession=async()=>auth;h.state.read={data:{id:'published'}};await h.submit();
+ assert.equal(h.run('tab'),'home');assert.equal(h.uploads.length,1);assert.equal(h.inserts.length,1);
+ assert.equal(h.queries.length,2);assert.deepEqual(h.removals,[]);
+});
+test('the actual Update control asks before leaving a draft, respects busy, and proceeds on acceptance',async()=>{
+ const h=openComposer(),ctx=h.ctx,doc=ctx.document,visits=[];
+ h.fields.text.value='Draft';
+ const shell=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
+ const inline=[...shell.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).find(s=>s.includes('function checkUpdate('));
+ const retry={},screen={hidden:true,querySelector:()=>({style:{},classList:{remove(){}},setAttribute(){}})};
+ const nodes={'update-retry':retry,'update-screen':screen,'update-cancel':{},'update-heading':{}};
+ mount(h,nodes);doc.visibilityState='visible';doc.querySelectorAll=()=>[h.main];
+ doc.querySelector=sel=>sel.startsWith('meta')?{content:'20000101-1'}:null;
+ doc.createElement=()=>({style:{}});doc.body={appendChild:node=>nodes[node.id]=node};
+ const base='https://mock.invalid/'+(fs.existsSync(path.join(__dirname,'..','dev-config.js'))?'12side-dev/':'');
+ Object.assign(ctx,{
+  URL,AbortController,location:{href:base,origin:new URL(base).origin,replace:url=>visits.push(url)},
+  fetch:async()=>({ok:true,text:async()=>''}),setTimeout(cb,ms){if(ms===350)cb()},clearTimeout(){},
+  DOMParser:class{parseFromString(){return {querySelector:()=>({content:'20990101-2'}),querySelectorAll:()=>[{getAttribute:()=>'community.js'}]}}}
+ });
+ vm.runInContext(inline,ctx);await tick();
+ const update=nodes['update-notice'].onclick;
+ assert.equal(h.prompts.length,0);assert.equal(visits.length,0);
+ await update();assert.equal(h.prompts.length,1);assert.equal(screen.hidden,true);
+ assert.equal(h.main.inert,undefined);assert.equal(visits.length,0);
+ h.run('busy=true');await retry.onclick();assert.equal(h.alerts.length,1);assert.equal(visits.length,0);
+ h.run('busy=false');h.answers.push(true);await update();
+ assert.deepEqual(visits,[base+'?v=20990101-2']);
+});
