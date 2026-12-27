@@ -1337,6 +1337,7 @@ async function resumeSession(){
 }
 document.addEventListener('visibilitychange',resumeSession);window.addEventListener('pageshow',resumeSession);
 async function initSession(session){
+ pendingTextWrites.clear();legacyTextTables.clear();
  if(sessionSaveWarning&&notice===sessionSaveWarning)notice='';
  sessionSaveWarning='';
  planSpot=null;planFromMap=false;sharedSessionToken++;sharedSessionId=null;sharedSessionState='idle';resetGeo();starting=true;seenSessions=new Set();sessionsToken++;sessionRequest=null;sessionDetailRequest=null;sessionSpotRequest=null;postCatalogueRequest=null;sessions=[];sessionsState='idle';sessionHistoryState='idle';sessionScope='region';inboxRequest=null;inboxWriteGeneration=0;inboxLimit=50;inboxRequestedLimit=50;inboxReloadFailed=false;inbox=[];inboxCount=0;inboxState='idle';inboxReturn=null;invalidateNotificationPost();notificationPost=null;notificationSessionId=null;notificationSessionState='idle';notificationSessionToken++;inboxMore=false;activityState='idle';activityReloadFailed=false;composeSpot=null;composeRegion=null;composeSport='';composeReturnTab='map';epoch++;locationRequest++;localCenter=null;region='Worldwide';defaultRegion='Worldwide';preferencesReady=false;qualifiedPreferenceReady=false;regionPreferenceNeedsChoice=false;user=session?.user||null;if(user)loadSeenSessions();updateSessionBadge();profile=null;posts=[];spots=[];sports=[];spotSports=[];ownSubmissions=[];submissionsState='idle';profileSettings=false;visitedReturn=null;riderId=null;riderProfile=null;riderTrail=[];riderRequest++;draftPoint=null;addMapCenter=null;tab='map';filter='';selected=null;if(mode==='recover'||!user){starting=false;authScreen();return}main.innerHTML='<p class="empty" id="startup-stage" role="status">Checking session…</p>';const currentEpoch=epoch;try{if(refreshPromise){try{await refreshPromise}catch{}}if(epoch!==currentEpoch)return;await sync(session);if(epoch===currentEpoch&&user&&!profile)throw Error('Community initialization did not complete')}catch(e){if(epoch===currentEpoch){if(e?.code==='TWELVESIDE_PROFILE_MISSING'||unrecoverable(e))await resetLocalLogin('Your account or session is no longer available. Please sign in again.');else startupError(e)}}finally{if(epoch===currentEpoch)starting=false}}
@@ -1376,7 +1377,7 @@ document.addEventListener('submit',async e=>{const f=e.target;
     const values={user_id:uid,spot_id:postedId,sport_id:Number(d.get('sport')),content:String(d.get('text')).trim(),wind_knots:d.get('wind')===''?null:Number(d.get('wind')),photo_url:null};
     if(blob){
      if(!await publishPhotoPost(f,values,blob,e))return;
-    }else checked(await db.from('posts').insert(values));
+    }else if(!await saveTextOnce('posts',values,e))return;
    }
    if(epoch!==e||user?.id!==uid)return;
    f.dataset.writeClosed='1';
@@ -1391,7 +1392,8 @@ document.addEventListener('submit',async e=>{const f=e.target;
    }
    filter='';render();await syncAfterMutation(e,uid);
   }
-  else if(f.id==='region-preference'){const choice=String(d.get('default_region')||'');if(!await saveRegionPreference(choice))return;notice='Default region saved.';render()}else if(f.id==='profile'){const e=epoch,uid=user.id;checked(await db.from('profiles').update({display_name:String(d.get('name')).trim(),username:String(d.get('username')).trim(),bio:d.get('bio')}).eq('id',uid));if(epoch!==e||user?.id!==uid)return;notice='Profile saved.';profileSettings=false;await syncAfterMutation(e,uid)}else if(f.dataset.commentEdit){await changeOwnComment(f.dataset.commentEdit,String(d.get('comment')||''))}else{const id=f.dataset.comment,content=String(d.get('comment')).trim(),uid=user.id,e=epoch;if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;if(e!==epoch||user?.id!==uid)return;if(!posts.some(p=>p.id===id))throw Error('This post is no longer available.');checked(await db.from('comments').insert({post_id:id,user_id:uid,content}));if(epoch!==e||user?.id!==uid)return;f.elements.comment.value='';const live=document.getElementById('comments-'+id)?.querySelector('form[data-comment] input');if(live?.value.trim()===content)live.value='';await syncAfterMutation(e,uid);if(epoch!==e||user?.id!==uid)return;const el=document.getElementById('comments-'+id);if(el)el.hidden=false}
+  else if(f.id==='region-preference'){const choice=String(d.get('default_region')||'');if(!await saveRegionPreference(choice))return;notice='Default region saved.';render()}else if(f.id==='profile'){const e=epoch,uid=user.id;checked(await db.from('profiles').update({display_name:String(d.get('name')).trim(),username:String(d.get('username')).trim(),bio:d.get('bio')}).eq('id',uid));if(epoch!==e||user?.id!==uid)return;notice='Profile saved.';profileSettings=false;await syncAfterMutation(e,uid)}else if(f.dataset.commentEdit){await changeOwnComment(f.dataset.commentEdit,String(d.get('comment')||''))}
+  else{await submitPostComment(f,String(d.get('comment')||''))}
  }catch(err){
   if(initialUser&&initialEpoch!==epoch)return;
   if(expired(err)&&user){
@@ -1403,6 +1405,159 @@ document.addEventListener('submit',async e=>{const f=e.target;
   if(button&&f.dataset.writeClosed!=='1')button.disabled=false;
  }
 });
+
+// Only requests with an unresolved outcome live here. Identical text after a
+// confirmed save is a new intent. Never persist rider drafts to browser storage.
+const pendingTextWrites=new Map(),legacyTextTables=new Set();
+function missingRequestColumn(result){
+ const error=result?.error;
+ return Number(result?.status)===400&&['PGRST204','42703'].includes(error?.code)&&/\bclient_request_id\b/i.test(error.message||'');
+}
+async function saveTextOnce(table,values,e){
+ const uid=values.user_id,current=()=>epoch===e&&user?.id===uid;
+ const key=JSON.stringify([table,values]),prior=pendingTextWrites.get(key);
+ const label=table==='posts'?'post':'comment';
+ const destination=table==='posts'?'your posts in You':'the comments on this post';
+ let requestId=prior?prior.requestId:legacyTextTables.has(table)?null:crypto.randomUUID();
+ const complete=()=>{
+  if(!current())return false;
+  pendingTextWrites.delete(key);
+  return true;
+ };
+ const unconfirmed=()=>{
+  if(!current())return false;
+  pendingTextWrites.set(key,{requestId});
+  alert(requestId?'We could not confirm this '+label+'. Submit it unchanged to check and retry safely.':
+   'We could not confirm this '+label+'. Check '+destination+' before starting another. Repeating this submission will not send it again.');
+  return false;
+ };
+ const lookup=async()=>{
+  try{
+   const result=await bounded(()=>db.from(table).select('id').eq('user_id',uid).eq('client_request_id',requestId).maybeSingle(),'Check '+label,8000);
+   if(current()&&missingRequestColumn(result)){
+    // Even the first missing-column response may have been lost. Stay
+    // read-only until the rider explicitly prepares a separate draft.
+    legacyTextTables.add(table);requestId=null;return null;
+   }
+   const row=checked(result);
+   return row?.id?true:row===null?false:null;
+  }catch{return null}
+ };
+ if(prior){
+  if(!requestId){
+   // A legacy backend cannot identify this operation. Never infer ownership of
+   // a write from matching text, or send an automatic second insert.
+   if(confirm('This '+label+' may already be published. Check '+destination+'. Prepare a separate draft? Nothing will be sent until you submit again.')){
+    pendingTextWrites.delete(key);
+   }
+   return false;
+  }
+  const found=await lookup();
+  if(!current())return false;
+  if(found)return complete();
+  if(found===null)return unconfirmed();
+ }
+ const write=async()=>{
+  let waiting=true;
+  try{
+   return await bounded(async()=>{
+    if(!current())return null;
+    const response=await db.from(table).insert(requestId?{...values,client_request_id:requestId}:values);
+    // Invalidate an overlapping read immediately on acknowledgement, before
+    // the timeout wrapper and submit handler return to the event loop.
+    if(waiting&&current()&&!response.error&&refreshPromise)activityWriteGeneration++;
+    return response;
+   },'Publish '+label,15000);
+  }catch(error){return {status:0,error}}
+  finally{waiting=false}
+ };
+ let result=await write();
+ if(!current())return false;
+ // A missing-column response rejects the statement before any row was saved.
+ // Never fall back after an ambiguous response, or on a keyed retry.
+ if(!prior&&requestId&&missingRequestColumn(result)){
+  legacyTextTables.add(table);requestId=null;
+  result=await write();
+  if(!current())return false;
+ }
+ if(!result.error)return complete();
+ if(prior&&missingRequestColumn(result)){
+  legacyTextTables.add(table);requestId=null;return unconfirmed();
+ }
+ const status=Number(result.status);
+ if(status>=400&&status<500&&status!==408&&result.error.code!=='23505'){
+  throw result.error;
+ }
+ // A timeout may race a commit. A retry can hit the unique index instead.
+ // Only a read of this rider's exact UUID can convert either into success.
+ if(requestId&&await lookup())return complete();
+ return unconfirmed();
+}
+
+async function submitPostComment(form,raw){
+ const id=form.dataset.comment,uid=user.id,e=epoch;
+ const current=()=>epoch===e&&user?.id===uid;
+ if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;
+ if(!current())return;
+ if(!posts.some(p=>p.id===id))throw Error('This post is no longer available.');
+ const content=raw.trim();
+ if(!content)throw Error('Enter a comment.');
+ if(!await saveTextOnce('comments',{post_id:id,user_id:uid,content},e)||!current())return;
+ const comments=()=>document.getElementById('comments-'+id);
+ const field=()=>comments()?.querySelector('form[data-comment] input');
+ const sent=form.elements.comment,live=field()||sent;
+ // The input remains editable in flight. Compare the exact submitted text,
+ // including spaces. A background refresh may have replaced the original node.
+ for(const input of new Set([sent,live]))if(input.value===raw)input.value='';
+ await syncAfterMutation(e,uid);
+ if(!current())return;
+ const el=comments();if(el)el.hidden=false;
+ const next=field();
+ if(next&&next!==live&&!next.value&&live.value)next.value=live.value;
+}
+
+// Apply only acknowledged mutations to the shared session catalogue. An
+// unsuccessful follow-up read must not leave the old action on the screen.
+async function changeSession(d,e,uid){
+ const current=()=>epoch===e&&user?.id===uid;
+ if(!current())return;
+ const id=d.sessionJoin||d.sessionLeave||d.sessionCancel;
+ const session=sessionById(id);
+ if(!session)return;
+ if(d.sessionJoin&&!sessionIsActive(session)){render();alert('Registration for this session has closed.');return}
+ if(d.sessionCancel){
+  if(session.organizer_id!==uid||!confirm('Cancel this session for everyone?'))return;
+  checked(await bounded(()=>db.from('sessions').delete().eq('id',id).eq('organizer_id',uid),'Cancel session'));
+ }else if(d.sessionJoin){
+  checked(await bounded(()=>db.from('session_participants').insert({session_id:id,user_id:uid}),'Join session'));
+ }else{
+  checked(await bounded(()=>db.from('session_participants').delete().eq('session_id',id).eq('user_id',uid),'Leave session'));
+ }
+ if(!current())return;
+ // Retire reads that started before the acknowledgement, including direct links.
+ sessionsToken++;
+ if(sharedSessionId===id){sharedSessionToken++;sharedSessionState='ready'}
+ if(notificationSessionId===id){notificationSessionToken++;notificationSessionState='ready'}
+ const latest=sessionById(id);
+ if(d.sessionCancel)mergeSessionDetail(id,null);
+ else if(latest){
+  const members=(latest.members||[]).filter(m=>m.user_id!==uid);
+  if(d.sessionJoin)members.push({user_id:uid,rider:{display_name:profile?.display_name}});
+  mergeSessionDetail(id,{...latest,members});
+ }
+ updateSessionViews();
+ const detail=sessionDetailInfo();
+ const refreshed=await loadSessions({history:false,force:true});
+ if(!current())return;
+ if(detail?.id===id){
+  void refreshInbox(true);
+  if(!d.sessionCancel)await loadSessionDetail(detail.kind,id,{background:true,force:true});
+ }
+ if(!current()||refreshed)return;
+ const action=d.sessionCancel?'Session cancelled.':d.sessionJoin?'You joined this session.':'You left this session.';
+ sessionSaveWarning=action+' The list could not be refreshed. Refresh to see the latest information.';
+ notice=sessionSaveWarning;patchActivityNotice();
+}
 
 // A failed HTTP exchange cannot tell us whether the server committed the insert.
 // Only explicit client errors from the database are safe grounds for photo cleanup.
@@ -1518,5 +1673,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');
  if(!b||(b.form&&b.type==='submit'))return;
  if(b.id==='startup-retry'||b.id==='startup-login'||b.closest('#support-dialog')||b.closest('#info-dialog'))return;const d=b.dataset;if(d.googleLogin){if(busy||user||!db||!['login','signup'].includes(mode))return;busy=true;b.disabled=true;notice='';try{checked(await bounded(()=>db.auth.signInWithOAuth({provider:'google',options:{redirectTo:redirect}}),'Google sign-in'));}catch(err){notice='Google sign-in could not start. '+msg(err);authScreen()}finally{busy=false;b.disabled=false}return}if(d.mode){mode=d.mode;notice='';authScreen();return}if(!user||mode==='recover'||busy)return;
  if(d.newPostDraft&&b.form?.id==='post'){restartPhotoDraft(b.form);return}
- if(d.infoOpen&&tab==='map'){openInfoDialog(b);return}if(d.supportOpen&&tab==='profile'&&!profileSettings){openSupportDialog(b);return}if(d.deleteAccount&&tab==='profile'&&profileSettings){openAccountDeletion(b);return}if(d.shareSpot||d.shareSession){await shareDestination(d.shareSpot?'spot':'session',d.shareSpot||d.shareSession);return}if(d.sharedSessionRetry&&tab==='shared-session'&&sharedSessionId){void loadSharedSession(sharedSessionId);return}if(b.id==='notification-bell'){openInbox();return}if(b.id==='area'){chooseRegion();return}if(d.region){if(tab==='create'){document.querySelector('#region-menu')?.remove();changePostRegion(d.region);return}if(tab==='addspot'){alert('Finish or leave your spot submission first.');return}if(tab==='plan-session'){document.querySelector('#region-menu')?.remove();changeSessionRegion(d.region);return}selectCommunityRegion(d.region);return}document.querySelector('#region-menu')?.remove();if(d.pastSessionsMore&&tab==='sessions'){pastSessionLimit+=10;render();return}if(d.sessionScope){pastSessionLimit=10;sessionScope=d.sessionScope;render();void loadSessions();return}if(d.sessionRefresh){void loadSessions();return}if(d.inboxBack){backInbox();return}if(d.inboxList){invalidateNotificationPost();notificationPost=null;notificationSessionToken++;tab='notifications';render();void refreshInbox();return}if(d.notificationPostRetry&&tab==='notification-post'){void loadNotificationPost();return}if(d.notificationSessionRetry&&tab==='notification-session'&&notificationSessionId){void loadNotificationSession(notificationSessionId);return}if(d.inboxRefresh){void refreshInbox();return}if(d.inboxMore){void refreshInbox(false,true);return}if(d.readAll){try{await markNotifications()}catch(err){alert(msg(err))}return}if(d.notification){try{await openNotification(d.notification)}catch(err){alert(msg(err))}return}if(d.geoRetry&&tab==='addspot'){scheduleGeo();return}if(d.visited){openVisited();return}if(d.visitedBack){backVisited();return}if(d.visitedSpot&&tab==='visited'){const spot=spots.find(s=>String(s.id)===d.visitedSpot),marker=spot&&markers.get(spot.id);if(marker&&map){map.setView(marker.getLatLng(),Math.max(map.getZoom(),8));marker.openPopup();document.getElementById('visited-map')?.scrollIntoView({block:'center',behavior:'smooth'})}return}if(d.riderBack){backRider();return}if(d.riderRetry){void loadRider(riderId);return}if(d.rider){openRider(d.rider);return}if(d.profileBack){profileSettings=false;notice='';render();window.scrollTo(0,0);return}if(d.profileSettings){if(tab==='rider'){tab='profile';riderTrail=[];riderRequest++}profileSettings=true;notice='';render();window.scrollTo(0,0);await loadSubmissions();return}if(d.editComment){showCommentEditor(d.editComment,true);return}if(d.cancelComment){showCommentEditor(d.cancelComment,false);return}if(d.comments){const el=document.getElementById('comments-'+d.comments);el.hidden=!el.hidden;return}if(d.filter!==undefined){filter=d.filter;render();return}if(d.locate){document.querySelector('#region-menu')?.remove();locateUser(true);return}if(d.clearSpot){showAllSpots();return}if(d.spot){selectSpot(Number(d.spot));return}busy=true;b.disabled=true;try{notice='';if(d.logout){try{checked(await db.auth.signOut({scope:'local'}))}catch(e){if(!expired(e))throw e;await returnToLogin()}return}if(!await ensureSession())return;if(d.deleteComment){if(!ownComment(d.deleteComment)||!confirm('Delete this comment?'))return;await changeOwnComment(d.deleteComment,null);return}if(d.planSession){locationRequest++;const fromMap=tab==='map',id=fromMap&&d.planSpot?Number(d.planSpot):null;if(!await refreshPostCatalogue())return;if(id!==null){if(!spots.some(s=>s.id===id&&inRegion(s)))throw Error('This spot is no longer available.');if(!sports.some(s=>supportsSport(id,s.id)))throw Error('No supported sports are configured for this spot.');selected=id}planFromMap=fromMap;planSpot=id;tab='plan-session';render();window.scrollTo(0,0);return}if(d.sessionJoin||d.sessionLeave||d.sessionCancel){const id=d.sessionJoin||d.sessionLeave||d.sessionCancel;const session=sessionById(id);if(!session)return;if(d.sessionJoin&&!sessionIsActive(session)){render();alert('Registration for this session has closed.');return}if(d.sessionCancel){if(session.organizer_id!==user.id||!confirm('Cancel this session for everyone?'))return;checked(await bounded(()=>db.from('sessions').delete().eq('id',id).eq('organizer_id',user.id),'Cancel session'))}else if(d.sessionJoin){checked(await bounded(()=>db.from('session_participants').insert({session_id:id,user_id:user.id}),'Join session'))}else{checked(await bounded(()=>db.from('session_participants').delete().eq('session_id',id).eq('user_id',user.id),'Leave session'))}if(tab==='shared-session'){await loadSessionDetail('shared',id,{background:true,force:true});void refreshInbox(true)}else if(tab==='notification-session'){await loadSessionDetail('notification',id,{background:true,force:true});void refreshInbox(true)}await loadSessions({history:false,force:true});return}if(d.postRegion&&(tab==='map'||tab==='home')){locationRequest++;const targetRegion=region,returnTab=tab;if(!await refreshPostCatalogue())return;composeSpot=null;composeRegion=availableRegion(targetRegion)?targetRegion:region;composeSport=filter;composeReturnTab=returnTab;selected=null;tab='create';render();window.scrollTo(0,0);return}if(d.postSpot){locationRequest++;const id=Number(d.postSpot);if(!await refreshPostCatalogue())return;if(!spots.some(s=>s.id===id))throw Error('This spot is no longer available.');if(!sports.some(s=>supportsSport(id,s.id)))throw Error('No supported sports are configured for this spot.');composeSpot=id;composeRegion=null;composeSport=filter;composeReturnTab='map';selected=id;tab='create';render();window.scrollTo(0,0);return}if(d.addSpot){locationRequest++;const center=map?.getCenter();addMapCenter=center?[center.lat,center.lng]:null;draftPoint=null;tab='addspot';render();window.scrollTo(0,0);return}if(d.tab){if(d.tab==='map'&&nav.contains(b))selected=null;planSpot=null;planFromMap=false;composeSpot=null;composeRegion=null;composeSport='';composeReturnTab='map';if(tab==='addspot'){resetGeo();draftPoint=null;addMapCenter=null}locationRequest++;if(d.tab==='create'){const targetRegion=region;if(!await refreshPostCatalogue())return;composeRegion=availableRegion(targetRegion)?targetRegion:region;composeSport=filter;selected=null;}tab=d.tab;riderTrail=[];riderRequest++;profileSettings=false;if(tab==='sessions'){pastSessionLimit=10;sessionScope='region'}render();window.scrollTo(0,0);if(tab==='home'||tab==='map'||tab==='profile')await sync();else if(tab==='sessions')await loadSessions()}else if(d.refresh){if(tab==='rider')await loadRider(riderId);await sync();if(tab==='map'&&map){if(selected===null)fitRegionalMap();else{const spot=spots.find(s=>s.id===selected);if(spot)map.panTo([spot.latitude,spot.longitude],{animate:false})}}}else if(d.like){const e=epoch,uid=user.id;if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;if(e!==epoch||user?.id!==uid)return;const p=posts.find(p=>p.id===d.like);if(!p)return;if(p.likes.some(l=>l.user_id===user.id))checked(await db.from('likes').delete().eq('post_id',p.id).eq('user_id',user.id));else checked(await db.from('likes').insert({post_id:p.id,user_id:user.id}));await syncAfterMutation(e,uid)}else if(d.delete){const e=epoch,uid=user.id;if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;if(e!==epoch||user?.id!==uid)return;const p=posts.find(p=>p.id===d.delete);if(!p||p.user_id!==user.id||!confirm('Delete this post?'))return;checked(await db.from('posts').delete().eq('id',p.id).eq('user_id',user.id));if(p.photo_url){const result=await db.storage.from('post-images').remove([p.photo_url]);if(result.error&&epoch===e&&user?.id===uid)notice='Post deleted, but photo cleanup failed.'}await syncAfterMutation(e,uid)}}catch(e){if(expired(e)&&user){try{if(await ensureSession(true)){alert('Session renewed. Please try the action again.')}}catch(err){alert(msg(err))}}else alert(msg(e))}finally{busy=false;b.disabled=false}});
+ if(d.infoOpen&&tab==='map'){openInfoDialog(b);return}if(d.supportOpen&&tab==='profile'&&!profileSettings){openSupportDialog(b);return}if(d.deleteAccount&&tab==='profile'&&profileSettings){openAccountDeletion(b);return}if(d.shareSpot||d.shareSession){await shareDestination(d.shareSpot?'spot':'session',d.shareSpot||d.shareSession);return}if(d.sharedSessionRetry&&tab==='shared-session'&&sharedSessionId){void loadSharedSession(sharedSessionId);return}if(b.id==='notification-bell'){openInbox();return}if(b.id==='area'){chooseRegion();return}if(d.region){if(tab==='create'){document.querySelector('#region-menu')?.remove();changePostRegion(d.region);return}if(tab==='addspot'){alert('Finish or leave your spot submission first.');return}if(tab==='plan-session'){document.querySelector('#region-menu')?.remove();changeSessionRegion(d.region);return}selectCommunityRegion(d.region);return}document.querySelector('#region-menu')?.remove();if(d.pastSessionsMore&&tab==='sessions'){pastSessionLimit+=10;render();return}if(d.sessionScope){pastSessionLimit=10;sessionScope=d.sessionScope;render();void loadSessions();return}if(d.sessionRefresh){void loadSessions();return}if(d.inboxBack){backInbox();return}if(d.inboxList){invalidateNotificationPost();notificationPost=null;notificationSessionToken++;tab='notifications';render();void refreshInbox();return}if(d.notificationPostRetry&&tab==='notification-post'){void loadNotificationPost();return}if(d.notificationSessionRetry&&tab==='notification-session'&&notificationSessionId){void loadNotificationSession(notificationSessionId);return}if(d.inboxRefresh){void refreshInbox();return}if(d.inboxMore){void refreshInbox(false,true);return}if(d.readAll){try{await markNotifications()}catch(err){alert(msg(err))}return}if(d.notification){try{await openNotification(d.notification)}catch(err){alert(msg(err))}return}if(d.geoRetry&&tab==='addspot'){scheduleGeo();return}if(d.visited){openVisited();return}if(d.visitedBack){backVisited();return}if(d.visitedSpot&&tab==='visited'){const spot=spots.find(s=>String(s.id)===d.visitedSpot),marker=spot&&markers.get(spot.id);if(marker&&map){map.setView(marker.getLatLng(),Math.max(map.getZoom(),8));marker.openPopup();document.getElementById('visited-map')?.scrollIntoView({block:'center',behavior:'smooth'})}return}if(d.riderBack){backRider();return}if(d.riderRetry){void loadRider(riderId);return}if(d.rider){openRider(d.rider);return}if(d.profileBack){profileSettings=false;notice='';render();window.scrollTo(0,0);return}if(d.profileSettings){if(tab==='rider'){tab='profile';riderTrail=[];riderRequest++}profileSettings=true;notice='';render();window.scrollTo(0,0);await loadSubmissions();return}if(d.editComment){showCommentEditor(d.editComment,true);return}if(d.cancelComment){showCommentEditor(d.cancelComment,false);return}if(d.comments){const el=document.getElementById('comments-'+d.comments);el.hidden=!el.hidden;return}if(d.filter!==undefined){filter=d.filter;render();return}if(d.locate){document.querySelector('#region-menu')?.remove();locateUser(true);return}if(d.clearSpot){showAllSpots();return}if(d.spot){selectSpot(Number(d.spot));return}const actionEpoch=epoch,actionUid=user.id;busy=true;b.disabled=true;try{notice='';if(d.logout){try{checked(await db.auth.signOut({scope:'local'}))}catch(e){if(!expired(e))throw e;await returnToLogin()}return}if(!await ensureSession())return;if(d.deleteComment){if(!ownComment(d.deleteComment)||!confirm('Delete this comment?'))return;await changeOwnComment(d.deleteComment,null);return}if(d.planSession){locationRequest++;const fromMap=tab==='map',id=fromMap&&d.planSpot?Number(d.planSpot):null;if(!await refreshPostCatalogue())return;if(id!==null){if(!spots.some(s=>s.id===id&&inRegion(s)))throw Error('This spot is no longer available.');if(!sports.some(s=>supportsSport(id,s.id)))throw Error('No supported sports are configured for this spot.');selected=id}planFromMap=fromMap;planSpot=id;tab='plan-session';render();window.scrollTo(0,0);return}
+ if(d.sessionJoin||d.sessionLeave||d.sessionCancel){await changeSession(d,actionEpoch,actionUid);return}
+ if(d.postRegion&&(tab==='map'||tab==='home')){locationRequest++;const targetRegion=region,returnTab=tab;if(!await refreshPostCatalogue())return;composeSpot=null;composeRegion=availableRegion(targetRegion)?targetRegion:region;composeSport=filter;composeReturnTab=returnTab;selected=null;tab='create';render();window.scrollTo(0,0);return}if(d.postSpot){locationRequest++;const id=Number(d.postSpot);if(!await refreshPostCatalogue())return;if(!spots.some(s=>s.id===id))throw Error('This spot is no longer available.');if(!sports.some(s=>supportsSport(id,s.id)))throw Error('No supported sports are configured for this spot.');composeSpot=id;composeRegion=null;composeSport=filter;composeReturnTab='map';selected=id;tab='create';render();window.scrollTo(0,0);return}if(d.addSpot){locationRequest++;const center=map?.getCenter();addMapCenter=center?[center.lat,center.lng]:null;draftPoint=null;tab='addspot';render();window.scrollTo(0,0);return}if(d.tab){if(d.tab==='map'&&nav.contains(b))selected=null;planSpot=null;planFromMap=false;composeSpot=null;composeRegion=null;composeSport='';composeReturnTab='map';if(tab==='addspot'){resetGeo();draftPoint=null;addMapCenter=null}locationRequest++;if(d.tab==='create'){const targetRegion=region;if(!await refreshPostCatalogue())return;composeRegion=availableRegion(targetRegion)?targetRegion:region;composeSport=filter;selected=null;}tab=d.tab;riderTrail=[];riderRequest++;profileSettings=false;if(tab==='sessions'){pastSessionLimit=10;sessionScope='region'}render();window.scrollTo(0,0);if(tab==='home'||tab==='map'||tab==='profile')await sync();else if(tab==='sessions')await loadSessions()}else if(d.refresh){if(tab==='rider')await loadRider(riderId);await sync();if(tab==='map'&&map){if(selected===null)fitRegionalMap();else{const spot=spots.find(s=>s.id===selected);if(spot)map.panTo([spot.latitude,spot.longitude],{animate:false})}}}else if(d.like){const e=epoch,uid=user.id;if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;if(e!==epoch||user?.id!==uid)return;const p=posts.find(p=>p.id===d.like);if(!p)return;if(p.likes.some(l=>l.user_id===user.id))checked(await db.from('likes').delete().eq('post_id',p.id).eq('user_id',user.id));else checked(await db.from('likes').insert({post_id:p.id,user_id:user.id}));await syncAfterMutation(e,uid)}else if(d.delete){const e=epoch,uid=user.id;if(tab==='notification-post'&&notificationPostRequest)await notificationPostRequest.promise;if(e!==epoch||user?.id!==uid)return;const p=posts.find(p=>p.id===d.delete);if(!p||p.user_id!==user.id||!confirm('Delete this post?'))return;checked(await db.from('posts').delete().eq('id',p.id).eq('user_id',user.id));if(p.photo_url){const result=await db.storage.from('post-images').remove([p.photo_url]);if(result.error&&epoch===e&&user?.id===uid)notice='Post deleted, but photo cleanup failed.'}await syncAfterMutation(e,uid)}}catch(e){if(expired(e)&&user){try{if(await ensureSession(true)){alert('Session renewed. Please try the action again.')}}catch(err){alert(msg(err))}}else alert(msg(e))}finally{busy=false;b.disabled=false}});
 (async()=>{nav.style.display='none';main.innerHTML='<p class="empty" id="startup-stage" role="status">Connecting to 12side…</p>';let initialTimer=setTimeout(()=>startupError(Error('Initial authentication timed out')),15000);try{const cfg=window.TWELVESIDE_DEV_CONFIG;if(!cfg?.url||!cfg?.key||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(cfg.url)||cfg.url.includes('jtepjdmrcckhvijmzdqn'))throw Error('DEV backend not configured. Configure a separate Supabase project first.');db=window.supabase.createClient(cfg.url,cfg.key,{auth:{storageKey:'12side-dev-auth'}});db.auth.onAuthStateChange((event,session)=>{if(event==='INITIAL_SESSION'||event==='SIGNED_IN'||event==='PASSWORD_RECOVERY')clearTimeout(initialTimer);if(event==='PASSWORD_RECOVERY'){mode='recover';setTimeout(()=>initSession(session),0)}else if(event==='INITIAL_SESSION'||event==='SIGNED_OUT'||(event==='SIGNED_IN'&&session?.user?.id!==user?.id)){setTimeout(()=>initSession(session),0)}})}catch(e){clearTimeout(initialTimer);startupError(e)}})();
