@@ -23,7 +23,7 @@ function harness(options={}){
  const db={from(table){
   let action=null;
   const data=()=>({profiles:storedProfile,spots,sports,spot_sports:spotSports}[table]);
-  const q={select:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:clone(data())}),order:()=>Promise.resolve({data:clone(data())}),then:resolve=>resolve({data:action?action():clone(data())}),
+  const q={select:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:clone(data())}),order:()=>q,range:(a,b)=>Promise.resolve({data:clone(data().slice(a,b+1)),count:data().length}),then:resolve=>resolve({data:action?action():clone(data())}),
    insert:async row=>{writes++;if(table==='likes')stored[0].likes.push({user_id:row.user_id});else if(table==='comments')stored[0].comments.push({id:'c',user_id:row.user_id,created_at:new Date(now).toISOString(),content:row.content});else if(table==='posts')stored.unshift({...row,id:'new',created_at:new Date(now).toISOString(),likes:[],comments:[]});else throw Error('unexpected insert '+table);return {data:null}},
    delete:()=>{action=()=>{writes++;if(table==='posts')stored=stored.filter(p=>p.id!=='p');else if(table==='likes')stored[0].likes=[];else throw Error('unexpected delete '+table);return null};return q},
    update:changes=>{action=()=>{writes++;storedProfile={...storedProfile,...changes};return null};return q}

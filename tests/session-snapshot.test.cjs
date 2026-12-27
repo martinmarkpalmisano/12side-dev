@@ -33,7 +33,18 @@ function harness(initial=[]){
  const console={warn(){}};
  let data=initial,hold=false,release=null,fail=false,log=[],updates=[],saved=0;
  const clone=x=>JSON.parse(JSON.stringify(x));
- const db={from:table=>({select:()=>{if(table!=='sessions')return {in:(key,ids)=>{geoLog.push([table,ids]);const rows=clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key])));if(geoFail&&table==='spots'){geoFail=false;return Promise.resolve({error:Error('geo unavailable')})}if(geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>{geoRelease=()=>resolve({data:rows})})}return Promise.resolve({data:rows})}};let op,cut;const q={gte:(k,v)=>{op='recent';cut=v;return q},lt:(k,v)=>{op='history';cut=v;return q},order:()=>q,range:(a,b)=>{
+ const db={from:table=>({select:()=>{
+  if(table!=='sessions')return {in(key,ids){
+   geoLog.push([table,ids]);
+   const rows=clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key])));
+   return {order(){return this},range(a,b){
+    const page={data:rows.slice(a,b+1),count:rows.length};
+    if(geoFail&&table==='spots'){geoFail=false;return Promise.resolve({error:Error('geo unavailable')})}
+    if(geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>{geoRelease=()=>resolve(page)})}
+    return Promise.resolve(page)
+   }};
+  }};
+  let op,cut;const q={gte:(k,v)=>{op='recent';cut=v;return q},lt:(k,v)=>{op='history';cut=v;return q},order:()=>q,range:(a,b)=>{
    log.push(op);
    const rows=clone(data.filter(s=>op==='recent'?Date.parse(s.starts_at)>=Date.parse(cut):Date.parse(s.starts_at)<Date.parse(cut)).slice(a,b+1));
    if(op==='recent'&&fail){fail=false;return Promise.resolve({error:Error('simulated read failure')})}

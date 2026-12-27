@@ -14,7 +14,12 @@ function harness(initial=[]){
  const status={innerHTML:''},feed={children:[]},comments={hidden:true},document={getElementById:id=>id==='notification-post-feed'?feed:id==='notification-post-status'?status:id.startsWith('comments-')?comments:null};
  const main={set innerHTML(value){feed.children=[];status.innerHTML='';comments.hidden=true},get innerHTML(){return ''}};
  const window={scrollTo(){}},console={warn(){}},diagnostic=()=>{},msg=e=>e.message,expired=e=>e.code==='PGRST301',checked=r=>{if(r.error)throw r.error;return r.data},bounded=fn=>Promise.resolve().then(fn);
- const db={from(table){let fields,id;const q={select(v){fields=v;return q},eq(k,v){if(k!=='id')throw Error('not id lookup');id=v;return q},in(k,ids){geoReads.push([table,ids]);return Promise.resolve({data:(table==='spots'?geoSpots:geoSports).filter(x=>ids.includes(x[k]))})},maybeSingle(){return new Promise(resolve=>reads.push({table,fields,id,resolve}))}};return q}};
+ const db={from(table){let fields,id;const q={select(v){fields=v;return q},eq(k,v){if(k!=='id')throw Error('not id lookup');id=v;return q},
+  in(k,ids){
+   geoReads.push([table,ids]);
+   const rows=(table==='spots'?geoSpots:geoSports).filter(x=>ids.includes(x[k]));
+   return {order(){return this},range:(a,b)=>Promise.resolve({data:rows.slice(a,b+1),count:rows.length})};
+  },maybeSingle(){return new Promise(resolve=>reads.push({table,fields,id,resolve}))}};return q}};
  function mapActivityItemHTML(e){return e.key}
  function primeActivityNodes(container,items){container.children=items.map(x=>({item:x.item}))}
  function reconcileActivityGroups(groups){for(const [container,entries] of groups){container.children=entries.map(e=>({item:e.item}));views.push({ids:entries.map(e=>e.item.id),comments:entries[0]?.item.comments.length,state:notificationPostState})}}

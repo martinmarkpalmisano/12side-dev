@@ -4,7 +4,7 @@ Development and staging environment for [12side](https://12side.app/).
 
 [Open DEV](https://martinmarkpalmisano.github.io/12side-dev/) · [Production repository](https://github.com/martinmarkpalmisano/12side)
 
-**DEV release** · v216. Text posts and comments handle uncertain saves. Confirmed session changes appear immediately and a new comment draft survives the previous send. Migration 17 enables database-backed retries. The frontend also runs on the previous schema.
+**DEV release** · v218. Session lists and spot catalogues load in pages. Settings keeps unsaved edits while loading spot submissions. Returning from a rider profile restores the original notification. Fifteen form labels now activate their controls. No database changes are required for this release.
 
 DEV uses its own Supabase project, browser authentication storage, redirect URL, Geoapify key and Google OAuth client (testing). `dev-config.js` contains DEV browser configuration; production secrets and accounts must never be copied into DEV. DEV branding is intentionally distinct. Public DEV [Privacy Policy](https://martinmarkpalmisano.github.io/12side-dev/privacy.html) and [Terms of Service](https://martinmarkpalmisano.github.io/12side-dev/terms.html).
 
@@ -92,6 +92,7 @@ Sessions is both an outing-planning tool and a history of local sporting activit
 - Join or leave an active session, view registered rider profiles, share it, or cancel a session you organize. Shared-session links and session notifications resolve the same session catalogue as Map and Sessions; open detail pages update on the existing background refresh without clearing unchanged cards. Historical deep links are refreshed by ID when outside the recent range; failed reads retain previously loaded information with a retry option.
 - A confirmed Join, Leave or Cancel updates the shared catalogue before the refresh. If the read fails, the app keeps the confirmed change and shows a notice. Refresh retries the read without repeating the action.
 - Registration remains open until the end of the scheduled local calendar day, including after the planned start time; future sessions are joinable before that day.
+- Both recent and historical session reads continue from the last start time and ID. A cancellation on an earlier page no longer shifts the next page. A new session above the cursor or the removal of an already loaded row is reflected on the next refresh.
 - The Sessions tab lists **Today & upcoming sessions** by earliest scheduled start, and past sessions by scheduled start descending (ten initially, more on demand). Region, Worldwide and My sessions filters are available.
 - Past sessions are read-only in the interface and remain part of the community's history. Cancelled sessions are removed. No history expiry is imposed.
 - A green badge on Sessions signals relevant sessions organized by other riders that have not been viewed in the selected region. Seen state is local per account/device, not synchronized.
@@ -117,6 +118,8 @@ This is exploration-oriented gamification: the collection grows through shared e
 
 If a spot is missing, use **Add spot**. Enter the name, select sports and place a pin. Geoapify reverse geocoding retrieves country, region and IANA time zone; the rider controls the actual pin location. Geographic fields are read-only; incomplete or invalid results prevent submission. Matches more than 500 m away generate a warning, with extra guidance for matches more than 5 km away.
 
+The app reads spots, sports and their associations in primary key order at startup and before opening the post or session form. It uses the filtered row count and advances by the number returned. Failed pages, duplicate keys or a change in the reported total leave the previous catalogue in place. Targeted lookups use the same paging rules.
+
 New spots and their sport associations are created immediately through an authenticated, validated database function; there is no prior approval requirement. The composer opens with the new spot preselected, but posting is optional. Other riders see new spots on catalogue refresh.
 
 The database blocks spots within 10 m of an existing location, requires duplicate confirmation within 500 m and limits creation to five spots per account per rolling 24 hours. Creator attribution and historical submissions are preserved. Geographic API results are validated in the frontend, not independently verified by the server. The catalogue grows dynamically; coordinates, sport compatibility and local access information are community information, not safety advice.
@@ -124,6 +127,7 @@ The database blocks spots within 10 m of an existing location, requires duplicat
 ### Accounts, notifications and sharing
 
 - Email/password registration, email confirmation, password recovery, Google sign-in and automatic rider profile creation are supported. Profiles show biography, posts, recorded spots and sports, without a follow relationship.
+- The spot submission history in Settings updates separately, including on failure and retry. The profile fields and selected region stay in place. Returning from a profile after reopening the inbox restores the original destination and checks it again by ID.
 - In-app notifications cover likes and comments on your posts and riders joining sessions you organize. Unread counts and direct navigation are supported. Opening a like or comment notification fetches the referenced post with its current comments and likes, updates the shared post catalogue, and shows a retry if the targeted read fails. Join notifications are removed when the participant leaves or the session is cancelled. No device push notifications are implemented.
 - The inbox polls unread counts and the visible notification window. Confirmed read receipts immediately reconcile the local badge and rows, discard older reads and schedule a fresh read without delaying navigation. Load more expands the current window by 50; refreshes retain that depth, reconcile keyed rows in place and preserve the scroll anchor. The current prefix is retrieved using a descending timestamp/UUID cursor rather than a moving offset; a failed warm read retains the last complete list. Counts and rows are separate REST requests, not one transactional snapshot; concurrent writes from other devices converge on the next refresh. Fetching deeper windows costs additional reads while the inbox is open.
 - Share the app from the header, or share a specific spot or session using native sharing or a copyable invitation. Production destination links use `https://12side.app/?spot=ID` and `https://12side.app/?session=UUID`. Community content requires authentication. The shared destination can be recovered within the same browser tab for up to 24 hours after sign-in; a separate confirmation-email tab may require reopening the link. Cancelled sessions display an unavailable message.
@@ -219,6 +223,8 @@ Initial schema, security and seed scripts (`01`–`03`) are available in the DEV
 ## Development and releases
 
 ### Activity synchronization regression tests
+
+The offline tests in `tests/catalogue-and-navigation.test.cjs` cover concurrent session changes, server row limits, late profile reads, nested notifications and native label associations across authentication, post creation, session planning and profile editing.
 
 The offline tests in `tests/creation-recovery.test.cjs` exercise form clicks, keyboard submission, slow authentication, session creation from both entry points, failed and delayed responses, photo checks, explicit rejections and account changes. A real device check should cover a single tap and Enter on a throttled connection. Session creation and photo recovery cover the current form. Additional cases exercise text request IDs and legacy schemas, late session reads, rejected writes and drafts typed during a pending send.
 

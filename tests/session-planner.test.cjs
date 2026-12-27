@@ -14,7 +14,7 @@ function harness(){
  const form={elements:{sport:select(),spot:select(),when:{value:''},description:{value:''}}},zone={textContent:''},button={disabled:false},empty={hidden:true},label={textContent:''};
  form.querySelector=s=>s==='#session-zone'?zone:s==='button.primary'?button:null;
  const document={getElementById:id=>id==='plan-session'?form:id==='session-region-empty'?empty:id==='session-spot-label'?label:null};
- const main={set innerHTML(v){draws++;form.elements.sport.innerHTML=v.match(/<select name="sport" required>(.*?)<\\/select>/s)?.[1]||'';form.elements.spot.innerHTML=v.match(/<select name="spot" required>(.*?)<\\/select>/s)?.[1]||'';form.elements.when={value:''};form.elements.description={value:''};label.textContent=v.match(/<label id="session-spot-label">(.*?)<\\/label>/s)?.[1]||''}};
+ const main={set innerHTML(v){draws++;form.elements.sport.innerHTML=v.match(/<select id="session-sport" name="sport" required>(.*?)<\\/select>/s)?.[1]||'';form.elements.spot.innerHTML=v.match(/<select id="session-spot" name="spot" required>(.*?)<\\/select>/s)?.[1]||'';form.elements.when={value:''};form.elements.description={value:''};label.textContent=v.match(/<label id="session-spot-label" for="session-spot">(.*?)<\\/label>/s)?.[1]||''}};
  function regionMenu(){menuUpdates++}
  function updateSessionBadge(){badgeUpdates++}
  async function refreshActiveSessions(){sessionRefreshes++}

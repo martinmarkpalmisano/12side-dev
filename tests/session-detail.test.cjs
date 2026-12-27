@@ -28,7 +28,12 @@ function harness(rows=[]){
   if(holds.delete(kind))return new Promise(resolve=>pending.set(kind,()=>{pending.delete(kind);resolve({data:payload})}));
   return Promise.resolve({data:payload});
  }
- const db={from:table=>({select:()=>{if(table!=='sessions')return {in:(key,ids)=>answer(table,clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key]))))};let kind,cut,id;
+ const db={from:table=>({select:()=>{
+  if(table!=='sessions')return {in(key,ids){
+   const rows=clone((table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key])));
+   return {order(){return this},range:(a,b)=>answer(table,rows.slice(a,b+1))};
+  }};
+  let kind,cut,id;
   const q={eq:(k,v)=>{id=v;return q},maybeSingle:()=>answer('detail',clone(data.find(x=>x.id===id)||null)),
     gte:(k,v)=>{kind='recent';cut=v;return q},lt:(k,v)=>{kind='history';cut=v;return q},order:()=>q,
     range:(a,b)=>answer(kind,clone(data.filter(s=>kind==='recent'?Date.parse(s.starts_at)>=Date.parse(cut):Date.parse(s.starts_at)<Date.parse(cut)).slice(a,b+1)))};

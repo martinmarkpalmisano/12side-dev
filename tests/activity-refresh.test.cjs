@@ -16,7 +16,19 @@ function harness({state='ready',view='map'}={}){
  let photoNode=null;const CSS={escape:String};document.createElement=()=>({className:'',src:'',alt:'',loading:'',getAttribute(name){return this[name]}});
  const main={querySelector:s=>s.startsWith('[data-post-photo=')?photoNode:null,insertAdjacentHTML(){}},console={warn(){}},diagnostic=()=>{},msg=e=>e.message,expired=()=>false,checked=r=>{if(r.error)throw r.error;return r.data},bounded=task=>Promise.resolve().then(task);
  const tables={profiles:profile,spots,sports,spot_sports:spotSports,rider_preferences:{default_region:'Worldwide'}};
- const db={from:table=>{const q={select:()=>q,eq:()=>q,in:(key,ids)=>{geoReads.push([table,ids]);const rows=(table==='spots'?geoSpots:geoSports).filter(s=>ids.includes(s[key]));if(geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>geoRelease=()=>resolve({data:rows}))}return Promise.resolve({data:rows})},maybeSingle:()=>Promise.resolve({data:tables[table]}),order:()=>Promise.resolve({data:tables[table]}),then:resolve=>resolve({data:tables[table]})};return q},storage:{from:()=>({createSignedUrl:async url=>{signs++;return {data:{signedUrl:'signed:'+url}}}})}};
+ const db={from:table=>{
+  let filter=null;
+  const q={select:()=>q,eq:()=>q,order:()=>q,
+   in(key,ids){geoReads.push([table,ids]);filter=s=>ids.includes(s[key]);return q},
+   range(a,b){
+    const rows=filter?(table==='spots'?geoSpots:geoSports).filter(filter):tables[table];
+    const page={data:rows.slice(a,b+1),count:rows.length};
+    if(filter&&geoHold&&table==='spots'){geoHold=false;return new Promise(resolve=>geoRelease=()=>resolve(page))}
+    return Promise.resolve(page)
+   },
+   maybeSingle:()=>Promise.resolve({data:tables[table]}),then:resolve=>resolve({data:tables[table]})};
+  return q
+ },storage:{from:()=>({createSignedUrl:async url=>{signs++;return {data:{signedUrl:'signed:'+url}}}})}};
  function fetchAllPosts(){if(fail)return Promise.reject(Error('offline'));if(hold)return new Promise(resolve=>{release=()=>resolve(raw)});return Promise.resolve(raw)}
  const snapshot=()=>({state:activityState,ids:posts.map(p=>p.id),status:status.innerHTML});
  function render(){renderCount++;feed.draft='';feed.editing='';feed.opened=false}
