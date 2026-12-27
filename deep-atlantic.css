@@ -245,6 +245,11 @@ input[type=checkbox], input[type=radio] { accent-color: var(--da-water); }
 .auth-divider::before, .auth-divider::after { background: var(--da-line); }
 .geo-result { background: #eaf2f0; border-color: var(--da-line); }
 .geo-result a { color: var(--da-water-dark); }
+.spot-coordinate-search { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.spot-coordinate-search input { flex: 3 1 248px; min-width: 0; width: auto; font-variant-numeric: tabular-nums; }
+.spot-coordinate-search button { flex: 1 0 auto; min-height: 44px; font-weight: 650; color: var(--da-water-dark); }
+#spot-coordinates[aria-invalid="true"] { border-color: var(--da-danger); }
+#add-spot:has(#spot-coordinates[aria-invalid="true"]) #coordinate-feedback { color: var(--da-danger); }
 #share-dialog, #info-dialog, #support-dialog, #account-deletion-dialog { background: #fcfefd; color: var(--da-ink); border-color: var(--da-line); border-radius: 23px; box-shadow: 0 20px 60px #0b273447; }
 #share-dialog::backdrop, #info-dialog::backdrop, #support-dialog::backdrop, #account-deletion-dialog::backdrop { background: #0b273480; }
 #account-deletion-dialog, .account-danger-zone { border-color: #efd4d2; }

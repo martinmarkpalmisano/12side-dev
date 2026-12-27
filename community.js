@@ -625,7 +625,86 @@ function updateDay(){if(!user||busy||starting)return;const signature=daySignatur
 setInterval(updateDay,1000);document.addEventListener('visibilitychange',updateDay);window.addEventListener('pageshow',updateDay);
 let draftPoint=null,draftMarker=null,addMapCenter=null,ownSubmissions=[],submissionsState='idle',profileSettings=false,riderId=null,riderProfile=null,riderState='idle',riderTrail=[],riderRequest=0;
 function nearbySpots(point){return spots.map(s=>({spot:s,meters:Math.round(1000*distanceKm(point.lat,point.lng,s.latitude,s.longitude))})).filter(s=>s.meters<=500).sort((a,b)=>a.meters-b.meters)}
-function chooseDraftPoint(point){draftPoint={lat:point.lat,lng:((point.lng+180)%360+360)%360-180};if(draftMarker)draftMarker.setLatLng(draftPoint);else draftMarker=L.marker(draftPoint,{draggable:true,icon:L.divIcon({className:'',html:'<div class="marker" style="background:#e58a31">+</div>',iconSize:[38,38],iconAnchor:[19,19]})}).addTo(map).on('dragend',()=>{if(busy){draftMarker.setLatLng(draftPoint);return}chooseDraftPoint(draftMarker.getLatLng())});const near=nearbySpots(draftPoint);document.querySelector('#draft-coords').textContent=draftPoint.lat.toFixed(5)+', '+draftPoint.lng.toFixed(5);document.querySelector('#duplicate-warning').innerHTML=near.length?'<p role="alert" style="color:#9a5200"><b>'+ (near[0].meters<=100?'Possible duplicate':'Existing spots nearby')+'</b><br>'+near.map(x=>esc(x.spot.name)+' · '+x.meters+' m').join('<br>')+'</p><label style="display:flex;align-items:center;gap:8px"><input style="width:auto" type="checkbox" name="distinct" value="yes" required> This is a different spot.</label>':'';scheduleGeo();}
+// Decimal degrees, latitude first. Require a full pair, with or without matching parentheses.
+function parseSpotCoordinates(raw){
+ const value=raw.trim();
+ const pair=value.startsWith('(')&&value.endsWith(')')?value.slice(1,-1):value;
+ const parts=pair.split(',').map(part=>part.trim());
+ if(parts.length!==2||!parts.every(part=>/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(part)))return null;
+ const [lat,lng]=parts.map(Number);
+ return Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat,lng}:null;
+}
+function coordinatesPending(form){
+ const input=form.querySelector('#spot-coordinates');
+ return input.value!==input.defaultValue;
+}
+function showCoordinateState(form,error=''){
+ const input=form.querySelector('#spot-coordinates'),feedback=form.querySelector('#coordinate-feedback');
+ const pending=coordinatesPending(form);
+ const message=error||(pending?'Choose Find on map or tap the map to set the pin.':'');
+ input.setCustomValidity(message);
+ input.setAttribute('aria-invalid',error?'true':'false');
+ feedback.textContent=message;
+ feedback.hidden=!message;
+ form.querySelector('button[type="submit"]').disabled=!geoResult||pending||!!error;
+}
+function syncSpotCoordinates(){
+ const form=document.getElementById('add-spot'),input=form.querySelector('#spot-coordinates');
+ // Round the display only. Store and reverse-geocode the original numeric point.
+ input.value=input.defaultValue='('+draftPoint.lat.toFixed(7)+', '+draftPoint.lng.toFixed(7)+')';
+ showCoordinateState(form);
+}
+function bindSpotCoordinates(form){
+ const input=form.querySelector('#spot-coordinates'),find=form.querySelector('#find-spot-coordinates');
+ input.disabled=find.disabled=false;
+ function locate(){
+  if(busy||tab!=='addspot'||!map||!form.isConnected)return;
+  const point=draftPoint&&!coordinatesPending(form)?draftPoint:parseSpotCoordinates(input.value);
+  if(!point){
+   showCoordinateState(form,'Enter latitude from −90 to 90 and longitude from −180 to 180, for example (41.1377450, 16.8249320).');
+   input.focus();
+   return;
+  }
+  input.blur();
+  map.setView([point.lat,point.lng],Math.max(map.getZoom(),17),{animate:false});
+  if(draftPoint&&point.lat===draftPoint.lat&&point.lng===draftPoint.lng)syncSpotCoordinates();
+  else chooseDraftPoint(point);
+  map.getContainer().scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+ }
+ // Pasting a complete pair replaces the previous selection even if the caret was mid-field.
+ input.addEventListener('paste',event=>{
+  const text=event.clipboardData?.getData('text/plain');
+  if(!text)return;
+  event.preventDefault();
+  if(busy)return;
+  input.value=text.trim();
+  locate();
+ });
+ input.addEventListener('input',event=>{
+  if(event.inputType==='insertFromPaste')locate();
+  else showCoordinateState(form);
+ });
+ input.addEventListener('keydown',event=>{
+  if(event.key!=='Enter'||event.isComposing)return;
+  event.preventDefault();
+  locate();
+ });
+ find.addEventListener('click',event=>{event.stopPropagation();locate()});
+}
+function chooseDraftPoint(point){
+ const lng=Math.abs(point.lng)<=180?point.lng:((point.lng+180)%360+360)%360-180;
+ draftPoint={lat:point.lat,lng};
+ if(draftMarker)draftMarker.setLatLng(draftPoint);
+ else draftMarker=L.marker(draftPoint,{draggable:true,icon:L.divIcon({className:'',html:'<div class="marker" style="background:#e58a31">+</div>',iconSize:[38,38],iconAnchor:[19,19]})}).addTo(map).on('dragend',()=>{
+  if(busy){draftMarker.setLatLng(draftPoint);return}
+  chooseDraftPoint(draftMarker.getLatLng());
+ });
+ syncSpotCoordinates();
+ document.querySelector('#draft-coords').textContent='Drag the orange pin to adjust. Grey markers show existing spots.';
+ const near=nearbySpots(draftPoint);
+ document.querySelector('#duplicate-warning').innerHTML=near.length?'<p role="alert" style="color:#9a5200"><b>'+ (near[0].meters<=100?'Possible duplicate':'Existing spots nearby')+'</b><br>'+near.map(x=>esc(x.spot.name)+' · '+x.meters+' m').join('<br>')+'</p><label style="display:flex;align-items:center;gap:8px"><input style="width:auto" type="checkbox" name="distinct" value="yes" required> This is a different spot.</label>':'';
+ scheduleGeo();
+}
 let geoToken=0,geoController=null,geoTimer=null,geoResult=null;
 function geoKey(){return String(window.TWELVESIDE_GEOAPIFY_KEY||'').trim()}
 function resetGeo(){geoToken++;clearTimeout(geoTimer);geoController?.abort();geoController=null;geoResult=null}
@@ -634,7 +713,7 @@ function geoDisplay(message,result=null){
  for(const field of ['country','region','timezone'])f.elements[field].value=result?.[field]||'';
  f.querySelector('#geo-status').textContent=message;
  f.querySelector('#geo-retry').hidden=!draftPoint||!!result;
- f.querySelector('button[type="submit"]').disabled=!result;
+ f.querySelector('button[type="submit"]').disabled=!result||coordinatesPending(f);
 }
 function parseGeo(data,point){
  const row=data?.results?.[0];if(!row)throw Error('No matching location. Choose a point closer to shore.');
@@ -668,11 +747,18 @@ function scheduleGeo(){
  },500);
 }
 function renderAddSpot(){
- main.innerHTML='<button class="secondary" data-tab="map">← Back to map</button><h1>Add a new spot</h1><p class="muted">Check existing spots before submitting a new location. All sports are shown.</p><form id="add-spot" class="card"><label>Spot name</label><input name="name" required minlength="2" maxlength="100"><label>Supported sports (select at least one)</label><div style="display:flex;flex-wrap:wrap;gap:12px">'+sports.map(s=>'<label style="display:flex;align-items:center;gap:6px"><input style="width:auto" type="checkbox" name="sport_ids" value="'+s.id+'">'+esc(s.name)+'</label>').join('')+'</div><label>Spot location</label><p class="muted">Zoom in and tap the map, then drag the orange pin to adjust it. Grey markers are existing spots.</p><div id="map" style="height:340px"></div><p id="draft-coords" class="muted">No location selected</p><div id="duplicate-warning"></div><section class="geo-result"><p class="muted" id="geo-status" role="status">Select a point to detect its location.</p><label>Country</label><input name="country" readonly><label>Region</label><input name="region" readonly><label>Local time zone</label><input name="timezone" readonly><button type="button" class="secondary wide" id="geo-retry" data-geo-retry="1" hidden>Retry location lookup</button><p class="muted">Location data by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> and OpenStreetMap contributors.</p></section><label>Description (optional)</label><textarea name="description" maxlength="1000" placeholder="Access, parking, local conditions..."></textarea><p class="muted">New spots appear immediately. You can share your first post right after creating the spot.</p><button class="primary wide" type="submit" disabled>Create spot &amp; post</button></form>';
+ main.innerHTML='<button class="secondary" data-tab="map">← Back to map</button><h1>Add a new spot</h1><p class="muted">Check existing spots before submitting a new location. All sports are shown.</p><form id="add-spot" class="card"><label>Spot name</label><input name="name" required minlength="2" maxlength="100"><label>Supported sports (select at least one)</label><div style="display:flex;flex-wrap:wrap;gap:12px">'+sports.map(s=>'<label style="display:flex;align-items:center;gap:6px"><input style="width:auto" type="checkbox" name="sport_ids" value="'+s.id+'">'+esc(s.name)+'</label>').join('')+'</div>'+
+  '<label for="spot-coordinates">Spot location</label><p id="coordinate-hint" class="muted">Paste latitude and longitude or tap the map.</p>'+
+  '<div class="spot-coordinate-search"><input type="text" id="spot-coordinates" placeholder="(41.1377450, 16.8249320)" aria-describedby="coordinate-hint coordinate-feedback" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" disabled>'+
+  '<button type="button" class="secondary ui-action" id="find-spot-coordinates" disabled>'+uiIcon('locate',17)+'<span>Find on map</span></button></div>'+
+  '<p id="coordinate-feedback" class="muted" role="status" hidden></p>'+
+  '<div id="map" style="height:340px"></div><p id="draft-coords" class="muted" role="status">Grey markers show existing spots.</p>'+
+  '<div id="duplicate-warning"></div><section class="geo-result"><p class="muted" id="geo-status" role="status">Select a point to detect its location.</p><label>Country</label><input name="country" readonly><label>Region</label><input name="region" readonly><label>Local time zone</label><input name="timezone" readonly><button type="button" class="secondary wide" id="geo-retry" data-geo-retry="1" hidden>Retry location lookup</button><p class="muted">Location data by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> and OpenStreetMap contributors.</p></section><label>Description (optional)</label><textarea name="description" maxlength="1000" placeholder="Access, parking, local conditions..."></textarea><p class="muted">New spots appear immediately. You can share your first post right after creating the spot.</p><button class="primary wide" type="submit" disabled>Create spot &amp; post</button></form>';
  if(!window.L){document.querySelector('#draft-coords').textContent='Map unavailable. Please reconnect and try again.';return}
  map=L.map('map').setView(addMapCenter||localCenter||[27.96,-15.58],addMapCenter?13:10);if(!addMapCenter&&!localCenter&&regionSpots().length)map.fitBounds(L.latLngBounds(regionSpots().map(s=>[s.latitude,s.longitude])),{padding:[25,25],maxZoom:12});
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);
  spots.forEach(s=>L.marker([s.latitude,s.longitude],{icon:L.divIcon({className:'',html:'<div class="marker" style="background:#929a9c">•</div>',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(map).bindPopup('<b>'+esc(s.name)+'</b><br>'+esc(sports.filter(sp=>supportsSport(s.id,sp.id)).map(sp=>sp.name).join(', '))));
+ bindSpotCoordinates(document.getElementById('add-spot'));
  draftMarker=null;map.on('click',e=>{if(!busy)chooseDraftPoint(e.latlng)});if(draftPoint)chooseDraftPoint(draftPoint);
 }
 function submissionsHTML(){return '<h2>Previous spot submissions</h2>'+(ownSubmissions.length?ownSubmissions.map(s=>'<div class="card"><b>'+esc(s.name)+'</b><p class="muted">'+esc(s.region)+' · '+esc(s.country)+' · '+esc(s.status)+'</p></div>').join(''):'<p class="muted">No spot submissions yet.</p>')}
@@ -1517,7 +1603,7 @@ document.addEventListener('submit',async e=>{const f=e.target;
  let unlock;
  try{
   const d=new FormData(f);notice='';
-  if(f.id==='post'||f.id==='plan-session'||f.id==='region-preference'||f.dataset.commentEdit){
+  if(f.id==='post'||f.id==='plan-session'||f.id==='add-spot'||f.id==='region-preference'||f.dataset.commentEdit){
    unlock=lockDraftFields(f,button);
   }
   if(f.id==='auth'){if(mode==='signup'){const res=checked(await db.auth.signUp({email:d.get('email'),password:d.get('password'),options:{data:{display_name:d.get('name')},emailRedirectTo:redirect}}));if(!res.session){mode='login';notice='Check your email to confirm your account, then sign in.';authScreen()}}else if(mode==='reset'){checked(await db.auth.resetPasswordForEmail(d.get('email'),{redirectTo:redirect}));notice='If the address is registered, check your email.';mode='login';authScreen()}else if(mode==='recover'){checked(await db.auth.updateUser({password:d.get('password')}));mode='login';notice='Password updated.';await initSession(checked(await db.auth.getSession()).session)}else{checked(await db.auth.signInWithPassword({email:d.get('email'),password:d.get('password')}))}}
@@ -1529,7 +1615,7 @@ document.addEventListener('submit',async e=>{const f=e.target;
    const values={organizer_id:user.id,spot_id:spot.id,sport_id:Number(d.get('sport')),starts_at:starts,description:String(d.get('description')||'').trim()};
    await createPlannedSession(f,values,spot);
   }
-  else if(f.id==='add-spot'){if(!draftPoint)throw Error('Choose a location on the map.');if(!geoResult||geoResult.lat!==draftPoint.lat||geoResult.lng!==draftPoint.lng)throw Error('Wait for a successful location lookup.');const sportIds=d.getAll('sport_ids').map(Number);if(!sportIds.length||!sportIds.every(id=>sports.some(s=>s.id===id)))throw Error('Choose at least one supported sport.');const timezone=geoResult.timezone;try{new Intl.DateTimeFormat('en',{timeZone:timezone})}catch{throw Error('Enter a valid local time zone, e.g. Europe/Rome.')}if(nearbySpots(draftPoint).length&&d.get('distinct')!=='yes')throw Error('Check nearby spots and confirm this is a different location.');const uid=user.id,e=epoch;const response=checked(await bounded(()=>db.rpc('create_rider_spot',{p_name:String(d.get('name')).trim(),p_country:geoResult.country,p_region:geoResult.region,p_latitude:geoResult.lat,p_longitude:geoResult.lng,p_timezone:timezone,p_description:String(d.get('description')).trim()||null,p_sport_ids:sportIds,p_distinct:d.get('distinct')==='yes'}),'Create spot',15000));const created=Array.isArray(response)?response[0]:response;if(epoch!==e||user?.id!==uid)return;if(!created?.id)throw Error('Spot creation result unavailable. Refresh the map before retrying.');if(refreshPromise){try{await refreshPromise}catch{}}if(epoch!==e||user?.id!==uid)return;spots=[...spots.filter(s=>s.id!==created.id),created];spotSports=[...spotSports.filter(s=>s.spot_id!==created.id),...sportIds.map(id=>({spot_id:created.id,sport_id:id}))];resetGeo();draftPoint=null;addMapCenter=null;region=spotRegionKey(created)||'Worldwide';localCenter=null;selected=created.id;filter='';composeSpot=created.id;composeRegion=null;composeSport=String(sportIds[0]);composeReturnTab='map';tab='create';notice='Spot created! Share the first post, or go back to the map.';render();window.scrollTo(0,0)}
+  else if(f.id==='add-spot'){if(coordinatesPending(f))throw Error('Use Find on map or tap the map before creating the spot.');if(!draftPoint)throw Error('Choose a location on the map.');if(!geoResult||geoResult.lat!==draftPoint.lat||geoResult.lng!==draftPoint.lng)throw Error('Wait for a successful location lookup.');const sportIds=d.getAll('sport_ids').map(Number);if(!sportIds.length||!sportIds.every(id=>sports.some(s=>s.id===id)))throw Error('Choose at least one supported sport.');const timezone=geoResult.timezone;try{new Intl.DateTimeFormat('en',{timeZone:timezone})}catch{throw Error('Enter a valid local time zone, e.g. Europe/Rome.')}if(nearbySpots(draftPoint).length&&d.get('distinct')!=='yes')throw Error('Check nearby spots and confirm this is a different location.');const uid=user.id,e=epoch;const response=checked(await bounded(()=>db.rpc('create_rider_spot',{p_name:String(d.get('name')).trim(),p_country:geoResult.country,p_region:geoResult.region,p_latitude:geoResult.lat,p_longitude:geoResult.lng,p_timezone:timezone,p_description:String(d.get('description')).trim()||null,p_sport_ids:sportIds,p_distinct:d.get('distinct')==='yes'}),'Create spot',15000));const created=Array.isArray(response)?response[0]:response;if(epoch!==e||user?.id!==uid)return;if(!created?.id)throw Error('Spot creation result unavailable. Refresh the map before retrying.');if(refreshPromise){try{await refreshPromise}catch{}}if(epoch!==e||user?.id!==uid)return;spots=[...spots.filter(s=>s.id!==created.id),created];spotSports=[...spotSports.filter(s=>s.spot_id!==created.id),...sportIds.map(id=>({spot_id:created.id,sport_id:id}))];resetGeo();draftPoint=null;addMapCenter=null;region=spotRegionKey(created)||'Worldwide';localCenter=null;selected=created.id;filter='';composeSpot=created.id;composeRegion=null;composeSport=String(sportIds[0]);composeReturnTab='map';tab='create';notice='Spot created! Share the first post, or go back to the map.';render();window.scrollTo(0,0)}
   else if(f.id==='post'){
    const uid=user.id,e=epoch;
    const pending=pendingPhotoPosts.get(f);
@@ -1578,7 +1664,7 @@ document.addEventListener('submit',async e=>{const f=e.target;
  }finally{
   unlock?.();
   busy=false;
-  if(button&&f.dataset.writeClosed!=='1')button.disabled=false;
+  if(button&&f.dataset.writeClosed!=='1')button.disabled=f.id==='add-spot'&&(!geoResult||coordinatesPending(f));
  }
 });
 
